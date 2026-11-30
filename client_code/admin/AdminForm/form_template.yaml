@@ -67,5 +67,20 @@ components:
   name: users_panel
   properties: {role: inventory-admin-card}
   type: LinearPanel
+- components:
+  - name: phone_heading
+    properties: {bold: true, font_size: 18, text: Inventory on your phone}
+    type: Label
+  - name: phone_description
+    properties: {text: Scan the QR code to open Inventory and add it to your iPhone or iPad Home Screen.}
+    type: Label
+  - event_bindings: {click: phone_setup_click}
+    name: link_phone_setup
+    properties: {icon: 'fa:qrcode', text: Show QR code and setup steps}
+    type: Link
+  layout_properties: {grid_position: 'USERSR,PHONEQ'}
+  name: phone_panel
+  properties: {role: inventory-admin-card}
+  type: LinearPanel
 container: {type: ColumnPanel}
 is_package: true
