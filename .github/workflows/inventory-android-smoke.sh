@@ -1,6 +1,6 @@
 set -euo pipefail
 package=com.stunkcuf.inventorytest
-adb install mobile/android/app/build/outputs/apk/release/app-release.apk
+adb install Inventory-Test.apk
 adb shell am start -W -n "$package/.MainActivity"
 
 for attempt in {1..20}; do
