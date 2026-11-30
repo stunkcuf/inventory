@@ -27,7 +27,11 @@ class MainForm(MainFormTemplate):
     try:
       self.user_role = anvil.server.call('get_current_user_role')
     except Exception:
-      self.user_role = self.user.get('role', 'staff')
+      self.user_role = None
+    if self.user_role not in ('staff', 'admin'):
+      anvil.users.logout()
+      alert("An active staff or admin account is required.")
+      return
 
     self.admin_links = (self.link_shopping_list, self.link_order_history,
                         self.link_summaries, self.link_admin)

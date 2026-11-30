@@ -2,3 +2,18 @@
 *.pyo
 __pycache__
 .anvil-data
+
+# Company workbooks, exports, database copies and local credentials
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.xlsm
+*.ods
+*.sqlite*
+*.db
+*.sql
+.env
+.env.*
+*.pem
+*.key
