@@ -8,7 +8,10 @@
         </div>
         <div anvil-slot="account"></div>
       </div>
-      <nav class="inventory-navigation" aria-label="Inventory navigation" anvil-slot="navigation"></nav>
+      <nav class="inventory-navigation" aria-label="Inventory navigation">
+        <div class="inventory-main-links" anvil-slot="navigation"></div>
+        <div class="inventory-extra-links" anvil-slot="secondary-navigation"></div>
+      </nav>
     </div>
   </header>
   <main class="inventory-workspace">
