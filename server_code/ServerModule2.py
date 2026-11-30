@@ -2014,6 +2014,12 @@ def _machform_webhook_secret():
 
 
 @anvil.server.callable
+def get_inventory_phone_url():
+  require_admin()
+  return anvil.server.get_app_origin('published').rstrip('/') + '/'
+
+
+@anvil.server.callable
 def get_machform_webhook_settings():
   require_admin()
   base_url = anvil.server.get_app_origin().rstrip('/') + '/_/api' + MACHFORM_WEBHOOK_PATH

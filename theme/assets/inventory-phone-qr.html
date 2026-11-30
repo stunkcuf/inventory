@@ -1,3 +1,5 @@
+<script>
+window.inventoryPhoneQr = (() => {
 //---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript
@@ -24,7 +26,7 @@
  * @param typeNumber 1 to 40
  * @param errorCorrectionLevel 'L','M','Q','H'
  */
-export const qrcode = function(typeNumber, errorCorrectionLevel) {
+const qrcode = function(typeNumber, errorCorrectionLevel) {
 
   const PAD0 = 0xEC;
   const PAD1 = 0x11;
@@ -2232,6 +2234,12 @@ const createDataURL = function(width, height, getPixel) {
   return 'data:image/gif;base64,' + base64;
 };
 
-export default qrcode;
 
-export const stringToBytes = qrcode.stringToBytes;
+  return (url) => {
+    const qr = qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    return qr.createDataURL(8);
+  };
+})();
+</script>

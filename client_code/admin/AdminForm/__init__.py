@@ -1,6 +1,6 @@
 from ._anvil_designer import AdminFormTemplate
 from anvil import *
-from anvil.js import await_promise, import_from, window
+from anvil.js import await_promise, window
 import anvil.users
 import anvil.server
 
@@ -15,23 +15,23 @@ class AdminForm(AdminFormTemplate):
       print(f"Could not load pending user approval count: {error}")
 
   def phone_setup_click(self, **event_args):
-    origin = str(window.location.origin)
-    url = origin + "/"
+    try:
+      url = anvil.server.call('get_inventory_phone_url')
+    except Exception:
+      Notification("Could not load the published Inventory link.", style="danger").show()
+      return
+
     panel = LinearPanel()
     try:
-      qr_module = import_from(origin + "/_/theme/qrcode-generator.js")
-      qr = qr_module.default(0, "M")
-      qr.addData(url)
-      qr.make()
-      panel.add_component(Image(source=qr.createDataURL(8), height=240,
+      panel.add_component(Image(source=window.inventoryPhoneQr(url), height=240,
                                 alt_text="Scan to open Inventory"))
+      panel.add_component(Label(text="Scan with Camera or open the link below in Safari."))
     except Exception:
-      panel.add_component(Label(text="QR code unavailable. Open Inventory using the link below."))
+      panel.add_component(Label(text="Open the link below in Safari on your iPhone or iPad."))
 
-    panel.add_component(Link(text="Open Inventory directly", url=url))
-    panel.add_component(Label(text="1. Scan the code with Camera and open the link in Safari."))
-    panel.add_component(Label(text="2. Tap Share, then Add to Home Screen."))
-    panel.add_component(Label(text="3. Leave Open as Web App on if shown, then tap Add."))
+    panel.add_component(Link(text="Open live Inventory", url=url))
+    panel.add_component(Label(text="In Safari, tap Share, then Add to Home Screen."))
+    panel.add_component(Label(text="Leave Open as Web App on if shown, then tap Add."))
     panel.add_component(Label(text="Use the Inventory icon to open this same app and sign in as usual. "
                                    "No extra app is required."))
     alert(panel, title="Inventory on your phone", buttons=[("Done", None)])
