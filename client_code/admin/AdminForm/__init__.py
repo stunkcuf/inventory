@@ -3,9 +3,6 @@ from anvil import *
 from anvil.js import await_promise, window
 import anvil.users
 import anvil.server
-import anvil.tables as tables
-import anvil.tables.query as q
-from anvil.tables import app_tables
 
 class AdminForm(AdminFormTemplate):
   def __init__(self, **properties):
@@ -16,6 +13,32 @@ class AdminForm(AdminFormTemplate):
         self.link_user_approvals.text = f"User Approvals ({pending})"
     except Exception as error:
       print(f"Could not load pending user approval count: {error}")
+
+  def phone_setup_click(self, **event_args):
+    try:
+      url = anvil.server.call('get_inventory_phone_url')
+    except Exception:
+      Notification("Could not load the published Inventory link.", style="danger").show()
+      return
+
+    panel = LinearPanel()
+    try:
+      panel.add_component(Image(source=window.inventoryPhoneQr(url), height=240,
+                                alt_text="Scan to open Inventory"))
+      panel.add_component(Label(text="Scan the QR code with your phone’s camera, or open the link below."))
+    except Exception:
+      panel.add_component(Label(text="Open the link below on your phone or tablet."))
+
+    panel.add_component(Link(text="Open live Inventory", url=url))
+    panel.add_component(Label(text="iPhone and iPad", bold=True))
+    panel.add_component(Label(text="In Safari, tap Share → Add to Home Screen. "
+                                   "Leave Open as Web App on if shown, then tap Add."))
+    panel.add_component(Label(text="Android", bold=True))
+    panel.add_component(Label(text="In Chrome, tap ⋮ → Add to Home screen. "
+                                   "If prompted, choose Install or Create shortcut."))
+    panel.add_component(Label(text="Use the Inventory icon to open this same app and sign in as usual. "
+                                   "No extra app is required."))
+    alert(panel, title="Inventory on your phone", buttons=[("Done", None)])
 
   def machform_integration_click(self, **event_args):
     try:
@@ -152,7 +175,7 @@ class AdminForm(AdminFormTemplate):
     """Clear all inventory data"""
     if confirm("Are you sure you want to clear ALL inventory data?"):
       try:
-        app_tables.inventory.delete_all_rows()
+        anvil.server.call('clear_inventory')
         Notification("✅ Inventory cleared successfully.", style="success", timeout=3).show()
       except Exception as e:
         print(f"❌ Error clearing inventory: {e}")

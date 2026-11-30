@@ -385,3 +385,9 @@ roles:
   name: outlined-error
 - components: [TextBox, TextArea, DatePicker, DropDown]
   name: input-error
+- components: [DataGrid]
+  name: shopping-table
+- components: [DataGrid]
+  name: stock-table
+- components: [ColumnPanel]
+  name: inventory-filter-panel

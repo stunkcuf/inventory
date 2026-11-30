@@ -1,103 +1,44 @@
 from ._anvil_designer import RowTemplate2Template
-from anvil import *
-import anvil.users
+from anvil import Notification, confirm, get_open_form
+import anvil.js
 import anvil.server
+
 
 class RowTemplate2(RowTemplate2Template):
   def __init__(self, **properties):
     self.init_components(**properties)
+    self.button_delete.visible = getattr(get_open_form(), 'user_role', None) == 'admin'
 
   def quantity_to_order(self):
-    on_hand = self.item['On_Hand'] or 0
-    minimum = self.item['Minimum_Amt'] or 0
-    return max(0, minimum - on_hand)
+    return max(0, (self.item['Minimum_Amt'] or 0) - (self.item['On_Hand'] or 0))
+
+  def adjust_stock(self, change, prompt):
+    reference = anvil.js.window.prompt(prompt)
+    if not reference:
+      return
+    try:
+      values = anvil.server.call('adjust_inventory_stock', self.item['id'], change, reference)
+    except Exception as error:
+      Notification(str(error), style="danger").show()
+      return
+    self.item.update(values)
+    self.refresh_data_bindings()
+    Notification("Stock updated.", style="success", timeout=2).show()
 
   def btn_plus_click(self, **event_args):
-    """Increment stock with PO# tracking"""
-    po_number = anvil.js.window.prompt("Enter PO# for items received:")
-
-    if po_number:
-      old_stock = self.item['On_Hand'] or 0
-      new_stock = old_stock + 1
-      minimum = self.item['Minimum_Amt'] or 0
-      self.item.update(On_Hand=new_stock, To_Order=max(0, minimum - new_stock))
-
-      # Log to stock_transactions
-      try:
-        anvil.server.call('log_stock_transaction', 
-                          self.item, 
-                          change=+1, 
-                          po_number=po_number,
-                          transaction_type='received')
-      except Exception as e:
-        print(f"Stock transaction log failed: {e}")
-
-      # Log to audit_logs
-      try:
-        anvil.server.call('log_audit',
-                          action='UPDATE',
-                          table_name='inventory',
-                          item_name=self.item['Item'],
-                          old_value=f"On_Hand: {old_stock}",
-                          new_value=f"On_Hand: {new_stock}",
-                          details=f"Stock received (PO# {po_number})")
-      except Exception as e:
-        print(f"Audit log failed: {e}")
-
-      self.refresh_data_bindings()
-      Notification(f"✅ Added 1 item (PO# {po_number})", style="success", timeout=2).show()
+    self.adjust_stock(1, "Enter PO# for items received:")
 
   def btn_minus_click(self, **event_args):
-    """Decrement stock with Requisition# tracking"""
-    if (self.item['On_Hand'] or 0) > 0:
-      req_number = anvil.js.window.prompt("Enter Requisition/Request # for items issued:")
-
-      if req_number:
-        old_stock = self.item['On_Hand']
-        new_stock = old_stock - 1
-        minimum = self.item['Minimum_Amt'] or 0
-        self.item.update(On_Hand=new_stock, To_Order=max(0, minimum - new_stock))
-
-        # Log to stock_transactions
-        try:
-          anvil.server.call('log_stock_transaction', 
-                            self.item, 
-                            change=-1, 
-                            req_number=req_number,
-                            transaction_type='issued')
-        except Exception as e:
-          print(f"Stock transaction log failed: {e}")
-
-        # Log to audit_logs
-        try:
-          anvil.server.call('log_audit',
-                            action='UPDATE',
-                            table_name='inventory',
-                            item_name=self.item['Item'],
-                            old_value=f"On_Hand: {old_stock}",
-                            new_value=f"On_Hand: {new_stock}",
-                            details=f"Stock issued (Req# {req_number})")
-        except Exception as e:
-          print(f"Audit log failed: {e}")
-
-        self.refresh_data_bindings()
-        Notification(f"✅ Removed 1 item (Req# {req_number})", style="success", timeout=2).show()
-    else:
-      Notification("⚠️ Cannot remove - stock is already 0", style="warning", timeout=2).show()
+    if (self.item['On_Hand'] or 0) == 0:
+      Notification("Cannot remove an item when stock is zero.", style="warning").show()
+      return
+    self.adjust_stock(-1, "Enter Requisition/Request # for items issued:")
 
   def btn_delete_click(self, **event_args):
-    """Delete this row from the database"""
     if confirm(f"Delete {self.item['Item']}?"):
       try:
-        anvil.server.call('log_audit',
-                          action='DELETE',
-                          table_name='inventory',
-                          item_name=self.item['Item'],
-                          old_value=f"On_Hand: {self.item['On_Hand']}, Min: {self.item['Minimum_Amt']}",
-                          new_value=None,
-                          details="Item deleted from inventory")
-      except Exception as e:
-        print(f"Audit log failed: {e}")
-
-      self.item.delete()
+        anvil.server.call('delete_inventory_item', self.item['id'])
+      except Exception as error:
+        Notification(str(error), style="danger").show()
+        return
       self.parent.raise_event('x-refresh')

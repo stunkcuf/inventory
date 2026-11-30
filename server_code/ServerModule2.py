@@ -9,7 +9,7 @@ from hmac import compare_digest
 from urllib.parse import parse_qs, urlsplit
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import islice
 
@@ -220,6 +220,7 @@ def get_inventory_fast(category="All", search_query=None, subcategory=None, limi
   Load inventory with optional limit to prevent crashes on large datasets
   Default limit: 100 items (prevents memory issues with 1000+ item inventory)
   """
+  require_staff()
   search_args = {}
   if category and category != "All":
     search_args['Category'] = category
@@ -231,10 +232,83 @@ def get_inventory_fast(category="All", search_query=None, subcategory=None, limi
   # Get results
   results = app_tables.inventory.search(tables.order_by("Item", ascending=True), **search_args)
 
-  return list(islice(results, limit)) if limit else list(results)
+  rows = islice(results, limit) if limit else results
+  return [{
+    'id': row.get_id(), 'Item': row['Item'], 'Category': row['Category'],
+    'Subcategory': row['Subcategory'], 'On_Hand': row['On_Hand'],
+    'Minimum_Amt': row['Minimum_Amt'], 'To_Order': row['To_Order'],
+  } for row in rows]
+
+@anvil.server.callable
+def save_inventory_item(item_id, name, category, subcategory, on_hand, minimum):
+  require_staff()
+  if category not in ('Office', 'Center'):
+    raise ValueError("Select Office or Center.")
+  if any(type(quantity) is not int or quantity < 0 for quantity in (on_hand, minimum)):
+    raise ValueError("Stock quantities must be non-negative whole numbers.")
+  fields = dict(Category=category, Subcategory=subcategory, On_Hand=on_hand,
+                Minimum_Amt=minimum, To_Order=max(0, minimum - on_hand))
+  if item_id is None:
+    if not isinstance(name, str) or not name.strip():
+      raise ValueError("Enter an item name.")
+    app_tables.inventory.add_row(Item=name.strip(), **fields)
+  else:
+    inventory_item(item_id).update(**fields)
+
+
+def inventory_item(item_id):
+  item = app_tables.inventory.get_by_id(item_id)
+  if item is None:
+    raise ValueError("This inventory item is unavailable. Refresh the list.")
+  return item
+
+
+@anvil.server.callable
+@tables.in_transaction
+def adjust_inventory_stock(item_id, change, reference):
+  user = require_staff()
+  if type(change) is not int or change not in (-1, 1):
+    raise ValueError("Adjust stock one unit at a time.")
+  if not isinstance(reference, str) or not 1 <= len(reference.strip()) <= 100:
+    raise ValueError("Enter a PO or requisition number.")
+  reference = reference.strip()
+  item = inventory_item(item_id)
+  previous = item['On_Hand'] or 0
+  quantity = previous + change
+  if quantity < 0:
+    raise ValueError("Stock is already zero.")
+  to_order = max(0, (item['Minimum_Amt'] or 0) - quantity)
+  item.update(On_Hand=quantity, To_Order=to_order)
+  received = change == 1
+  app_tables.stock_transactions.add_row(
+    item=item, change=change, transaction_type='received' if received else 'issued',
+    po_number=reference if received else "", req_number="" if received else reference,
+    user=user, timestamp=datetime.now(),
+  )
+  log_audit('UPDATE', 'inventory', item['Item'], f"On_Hand: {previous}",
+            f"On_Hand: {quantity}", f"{'PO' if received else 'Requisition'}: {reference}")
+  return {'On_Hand': quantity, 'To_Order': to_order}
+
+
+@anvil.server.callable
+@tables.in_transaction
+def delete_inventory_item(item_id):
+  require_admin()
+  item = inventory_item(item_id)
+  log_audit('DELETE', 'inventory', item['Item'],
+            f"On_Hand: {item['On_Hand']}, Min: {item['Minimum_Amt']}")
+  item.delete()
+
+
+@anvil.server.callable
+def clear_inventory():
+  require_admin()
+  app_tables.inventory.delete_all_rows()
+
 
 @anvil.server.callable
 def get_inventory_view(category="All", search_query=None):
+  require_staff()
   return {
     'items': get_inventory_fast(category, search_query),
     'subcategories': get_subcategories(category),
@@ -245,6 +319,7 @@ def get_subcategories(category="All"):
   """
   Get unique subcategories - optimized for large datasets
   """
+  require_staff()
   try:
     search_args = {}
     if category and category != "All":
@@ -283,6 +358,7 @@ def get_spending_summary():
   PERFORMANCE: 4x faster database access
   NOTE: This is the legacy function - use get_spending_summary_by_table for new code
   """
+  require_admin()
   print("=== get_spending_summary called ===")
 
   # Convert to list once
@@ -382,6 +458,7 @@ def get_spending_summary_by_table(table_name='summary_2025'):
   Returns: list of tuples (location, gl_amt, po_amt, other_amt)
   
   """
+  require_admin()
   print(f"=== get_spending_summary_by_table called for {table_name} ===")
 
   if table_name == 'inventory_summary_total':
@@ -425,9 +502,6 @@ def get_spending_summary_by_table(table_name='summary_2025'):
 
       results.append((display_name, gl_amt, po_amt, other_amt))
 
-      # Only print first 5 to avoid log spam
-      if len(results) <= 5:
-        print(f"  {display_name}: GL=${gl_amt}, PO=${po_amt}, Other=${other_amt}")
 
 
     print(f"Returning {len(results)} results")
@@ -447,6 +521,7 @@ def get_available_summary_tables():
   WHY: Populate dropdown with user-friendly names
   USAGE: Called by SummaryForm to populate dropdown options
   """
+  require_admin()
   return [
     ('2025 Summary', 'summary_2025'),
     ('2026 Summary', 'summary_2026'),
@@ -463,6 +538,7 @@ def get_spending_chart_figure(table_name='summary_2025'):
   Only shows bars for categories with non-zero values
   Returns a Plotly figure dict ready for client rendering
   """
+  require_admin()
   print(f"=== Generating chart for {table_name} ===")
   
   summary_title = None
@@ -785,7 +861,6 @@ def process_excel_import(file, import_mode='full'):
 
               if cell.hyperlink and cell.hyperlink.target:
                 extracted_url = cell.hyperlink.target
-                print(f"  -> Found hyperlink in column {col_num}: {extracted_url}")
                 break
 
               cell_val = str(cell.value) if cell.value else ""
@@ -793,14 +868,12 @@ def process_excel_import(file, import_mode='full'):
                 match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
                 if match:
                   extracted_url = match.group(1)
-                  print(f"  -> Found HYPERLINK formula in column {col_num}: {extracted_url}")
                   break
 
               if cell_val and 'http' in cell_val.lower():
                 cell_url = extract_url_from_text(cell_val)
                 if cell_url:
                   extracted_url = cell_url
-                  print(f"  -> Found URL text in column {col_num}: {extracted_url}")
                   break
             except:
               continue
@@ -811,7 +884,6 @@ def process_excel_import(file, import_mode='full'):
               url_from_col = extract_url_from_text(str(raw[url_col_name]))
               if url_from_col:
                 extracted_url = url_from_col
-                print(f"  -> Found URL in '{url_col_name}' column (text): {extracted_url}")
 
             if not extracted_url:
               try:
@@ -819,7 +891,6 @@ def process_excel_import(file, import_mode='full'):
 
                 if cell.hyperlink and cell.hyperlink.target:
                   extracted_url = cell.hyperlink.target
-                  print(f"  -> Found hyperlink in URL column (col {url_col_index}): {extracted_url}")
 
                 elif cell.value:
                   cell_val = str(cell.value)
@@ -827,7 +898,6 @@ def process_excel_import(file, import_mode='full'):
                     match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
                     if match:
                       extracted_url = match.group(1)
-                      print(f"  -> Found HYPERLINK formula in URL column: {extracted_url}")
               except:
                 pass
 
@@ -838,7 +908,7 @@ def process_excel_import(file, import_mode='full'):
               extracted_url = url_from_text
               if ' -> ' in item_name:
                 item_name = item_name.split(' -> ')[0].strip()
-              print(f"  -> Found URL in item name: {extracted_url}")
+              pass
 
           # PRIORITY 4: Scan columns F and G specifically
           if not extracted_url:
@@ -848,7 +918,6 @@ def process_excel_import(file, import_mode='full'):
 
                 if cell.hyperlink and cell.hyperlink.target:
                   extracted_url = cell.hyperlink.target
-                  print(f"  -> Found hyperlink in column {col_num}: {extracted_url}")
                   break
 
                 cell_val = str(cell.value) if cell.value else ""
@@ -856,14 +925,12 @@ def process_excel_import(file, import_mode='full'):
                   match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
                   if match:
                     extracted_url = match.group(1)
-                    print(f"  -> Found HYPERLINK formula in column {col_num}: {extracted_url}")
                     break
 
                 if cell_val and 'http' in cell_val.lower():
                   cell_url = extract_url_from_text(cell_val)
                   if cell_url:
                     extracted_url = cell_url
-                    print(f"  -> Found URL text in column {col_num}: {extracted_url}")
                     break
               except:
                 continue
@@ -879,7 +946,6 @@ def process_excel_import(file, import_mode='full'):
 
                 if cell.hyperlink and cell.hyperlink.target:
                   extracted_url = cell.hyperlink.target
-                  print(f"  -> Found hyperlink in column {col_num}: {extracted_url}")
                   break
 
                 cell_val = str(cell.value) if cell.value else ""
@@ -887,14 +953,12 @@ def process_excel_import(file, import_mode='full'):
                   match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
                   if match:
                     extracted_url = match.group(1)
-                    print(f"  -> Found HYPERLINK formula in column {col_num}: {extracted_url}")
                     break
 
                 if cell_val and 'http' in cell_val.lower():
                   cell_url = extract_url_from_text(cell_val)
                   if cell_url:
                     extracted_url = cell_url
-                    print(f"  -> Found URL text in column {col_num}: {extracted_url}")
                     break
               except:
                 continue
@@ -903,8 +967,6 @@ def process_excel_import(file, import_mode='full'):
           if item_name.startswith('[') and ']' in item_name:
             item_name = item_name[item_name.index(']')+1:].strip()
 
-          if extracted_url:
-            print(f"[{excel_sheet}] {item_name} -> {extracted_url}")
 
           # Save to appropriate table
           if table_name == "inventory":
@@ -1023,11 +1085,6 @@ def process_excel_import(file, import_mode='full'):
                 if total_cost != 0:
                   break
             
-            # Validation warning
-            if table_name == "summary_2025":
-              calculated_total = gl_amt + po_amt + other_amt
-              if abs(calculated_total - total_cost) > 0.01 and total_cost > 0:
-                print(f"  ⚠️  Totals mismatch for {location}: GL+PO+Other=${calculated_total:.2f}, Total=${total_cost:.2f}")
             
             # Skip completely empty rows (formatting-only rows with no actual data)
             # A row is considered empty ONLY if it has NO location data at all AND all amounts are zero
@@ -1175,15 +1232,13 @@ def get_shopping_list():
   IMPROVED: Performance optimization - load all data once instead of multiple queries
   WHY: Faster execution, especially with large datasets
   """
+  require_admin()
   # Load everything ONCE
   off_m = {r['Item']: r for r in app_tables.office_calcs.search()}
   cen_m = {r['Item']: r for r in app_tables.center_calcs.search()}
 
   print(f"Office calcs items: {len(off_m)}")
   print(f"Center calcs items: {len(cen_m)}")
-  if off_m:
-    sample_item = list(off_m.values())[0]
-    print(f"Sample office item: {list(off_m.keys())[0]} -> Price: {sample_item.get('Price')}, URL: {sample_item.get('Item_Link')}")
 
   items = []
   for inv in app_tables.inventory.search():
@@ -1198,8 +1253,6 @@ def get_shopping_list():
       supplier, item_link = shopping_ordering_source(info.get('Item_Link') if info else None)
       ordered = bool(info.get('Ordered')) if info else False
 
-      if len(items) < 3:
-        print(f"Shopping item: {item_nm} | Cat: {cat} | Found in calcs: {item_nm in master} | Price: {price} | URL: {item_link}")
 
       items.append({
         'Item': item_nm, 
@@ -1226,6 +1279,7 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
   IMPROVED: Better error handling and feedback + AUDIT LOGGING
   WHY: Prevents silent failures, handles duplicates properly, tracks all changes
   """
+  require_admin()
   if status and po_number is not None:
     if not isinstance(po_number, str) or not po_number.strip() or len(po_number.strip()) > 100:
       raise ValueError("Enter a PO number of 1 to 100 characters.")
@@ -1241,7 +1295,6 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
     return False
 
   if ordered_quantity is not None:
-    require_admin()
     quantity = whole_quantity(ordered_quantity)
     if not status or not po_number:
       raise ValueError("A PO number is required to save an ordered quantity.")
@@ -1266,7 +1319,6 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
         po_number=previous_po, item_name=item_name, category=category, canceled=False
       )
       if line is not None:
-        require_admin()
         if line['received_quantity']:
           raise ValueError("This item already has a receipt and cannot be unchecked.")
         line['canceled'] = True
@@ -1334,9 +1386,7 @@ def save_stock_count_setup(interval_days):
 
 @anvil.server.callable
 def get_stock_counts():
-  user = anvil.users.get_user()
-  if user is None:
-    raise PermissionError("Sign in to view stock counts.")
+  user = require_staff()
 
   interval_days = stock_count_interval()
   cutoff = datetime.now().date() - timedelta(days=interval_days)
@@ -1380,9 +1430,7 @@ def get_stock_counts():
 @anvil.server.callable
 @tables.in_transaction
 def submit_stock_count(inventory_id, expected, counted):
-  user = anvil.users.get_user()
-  if user is None:
-    raise PermissionError("Sign in to record a stock count.")
+  user = require_staff()
   counted = 0 if counted == 0 and not isinstance(counted, bool) else whole_quantity(counted)
   item = app_tables.inventory.get_by_id(inventory_id)
   if item is None:
@@ -1430,16 +1478,9 @@ def review_stock_count(count_id, apply_adjustment):
                reviewed_at=reviewed_at, reviewed_by=user)
 
 
-def require_receiving_user():
-  user = anvil.users.get_user()
-  if user is None or (user.get('role') or 'staff') not in ('admin', 'staff'):
-    raise PermissionError("Sign in as staff or admin to access Receiving.")
-  return user
-
-
 @anvil.server.callable
 def get_receiving_orders():
-  require_receiving_user()
+  require_staff()
   orders = {}
   for row in app_tables.purchase_order_lines.search(
       tables.order_by('ordered_at', ascending=False), canceled=False):
@@ -1452,17 +1493,14 @@ def get_receiving_orders():
 
 @anvil.server.callable
 def get_inventory_task_counts():
-  user = anvil.users.get_user()
-  if user is None:
-    raise PermissionError("Sign in to view inventory task counts.")
+  require_staff()
 
   stock_items = get_stock_counts()['items']
   open_orders = app_tables.machform_orders.search(fulfillment_status=q.any_of('Pending', 'Partial'))
   open_pos = set()
-  if (user.get('role') or 'staff') in ('admin', 'staff'):
-    for line in app_tables.purchase_order_lines.search(canceled=False):
-      if line['received_quantity'] < line['ordered_quantity']:
-        open_pos.add(line['po_number'])
+  for line in app_tables.purchase_order_lines.search(canceled=False):
+    if line['received_quantity'] < line['ordered_quantity']:
+      open_pos.add(line['po_number'])
   return {
     'stock_counts': sum(item['due'] and not item['pending'] for item in stock_items),
     'orders': len(open_orders),
@@ -1473,7 +1511,7 @@ def get_inventory_task_counts():
 @anvil.server.callable
 @tables.in_transaction
 def record_po_receipt(line_id, quantity, delivery_reference):
-  user = require_receiving_user()
+  user = require_staff()
   quantity = whole_quantity(quantity)
   if not isinstance(delivery_reference, str) or not 1 <= len(delivery_reference.strip()) <= 100:
     raise ValueError("Enter a packing slip or delivery reference.")
@@ -1549,6 +1587,7 @@ def get_machform_inbox():
 @anvil.server.callable
 def get_ordered_history():
   """UNCHANGED - Your original code works perfectly"""
+  require_admin()
   history = []
   for table in [app_tables.office_calcs, app_tables.center_calcs]:
     source = "Office" if table == app_tables.office_calcs else "Center"
@@ -1565,6 +1604,7 @@ def get_ordered_history():
 @anvil.server.callable
 def sync_inventory_status():
   """UNCHANGED - Your original code works perfectly"""
+  require_admin()
   reset_count = 0
   for inv in app_tables.inventory.search():
     oh = inv['On_Hand'] or 0
@@ -1593,6 +1633,7 @@ def get_import_warnings():
   WHY: Helps identify missing URLs, prices, or unusual minimums
   USAGE: Call after import to show user what needs attention
   """
+  require_admin()
   warnings = []
 
   # Check for missing URLs
@@ -1621,6 +1662,7 @@ def get_inventory_stats():
   WHY: Useful for dashboard/summary views
   USAGE: Call to display overview cards
   """
+  require_admin()
   all_items = list(app_tables.inventory.search())
 
   total_items = len(all_items)
@@ -1645,6 +1687,7 @@ def get_inventory_stats():
 @anvil.server.callable
 def export_order_history_csv(history):
   """Generate CSV file from order history"""
+  require_admin()
   import csv
   from io import StringIO
 
@@ -1699,6 +1742,7 @@ def clear_order_history():
 @anvil.server.callable
 def save_machform_order(order_data):
   """Save new MachForm order"""
+  require_admin()
   try:
     app_tables.machform_orders.add_row(
       date_requested=order_data['date_requested'],
@@ -1711,7 +1755,6 @@ def save_machform_order(order_data):
       date_filled=None,
       notes=order_data.get('notes', '')
     )
-    print(f"✅ Saved MachForm order: {order_data['requester_name']}")
     return True
   except Exception as e:
     print(f"❌ Save error: {e}")
@@ -1723,8 +1766,7 @@ def save_machform_order(order_data):
 @anvil.server.callable
 def get_machform_orders(status_filter="All"):
   """Return a bounded, read-only preview using the configured order columns."""
-  if anvil.users.get_user() is None:
-    raise PermissionError("Sign in to view orders")
+  require_staff()
   filters = {}
   if status_filter and status_filter != "All":
     filters['fulfillment_status'] = status_filter
@@ -1746,6 +1788,7 @@ def get_machform_orders(status_filter="All"):
 @anvil.server.callable
 def update_order_status(order_id, new_status):
   """Update MachForm order status"""
+  require_staff()
   try:
     order = app_tables.machform_orders.get_by_id(order_id)
     if order:
@@ -1766,42 +1809,6 @@ def update_order_status(order_id, new_status):
     return False
 
 
-@anvil.server.callable
-def log_stock_transaction(item, change, po_number=None, req_number=None, transaction_type=None):
-  """
-  Log stock changes with PO# or Requisition#
-  USAGE: log_stock_transaction(item_row, +1, po_number="PO12345", transaction_type='received')
-  
-  NOTE: Fails gracefully if stock_transactions table doesn't exist yet
-  """
-  try:
-    # Check if table exists
-    if not hasattr(app_tables, 'stock_transactions'):
-      print("⚠️ stock_transactions table not found - skipping log")
-      return
-    
-    user = anvil.users.get_user()
-    
-    app_tables.stock_transactions.add_row(
-      item=item,
-      change=change,
-      transaction_type=transaction_type,
-      po_number=po_number or "",
-      req_number=req_number or "",
-      user=user,
-      timestamp=datetime.now()
-    )
-    
-    print(f"📦 Stock Transaction: {item['Item']} {change:+d} - {transaction_type} - {po_number or req_number}")
-    
-  except AttributeError:
-    print("⚠️ stock_transactions table not found - skipping log")
-  except Exception as e:
-    print(f"Stock transaction logging error: {e}")
-    # Don't fail the main operation if logging fails
-
-
-@anvil.server.callable
 def log_audit(action, table_name, item_name, old_value=None, new_value=None, details=None):
   """
   Log an audit entry
@@ -1821,9 +1828,6 @@ def log_audit(action, table_name, item_name, old_value=None, new_value=None, det
       new_value=str(new_value) if new_value is not None else None,
       details=details
     )
-    
-    print(f"📝 Audit: {user_email} - {action} - {table_name}/{item_name}")
-    
   except Exception as e:
     print(f"Audit logging error: {e}")
     # Don't fail the main operation if audit logging fails
@@ -1863,32 +1867,32 @@ def get_audit_logs(limit=100, table_filter=None):
     return []
 
 
+def active_user_role(user):
+  if user is None or not user['enabled']:
+    return None
+  return user['role'] or 'staff'
+
+
+def require_staff():
+  user = anvil.users.get_user()
+  if active_user_role(user) not in ('staff', 'admin'):
+    raise PermissionError("An active staff or admin account is required.")
+  return user
+
+
 @anvil.server.callable
 def get_current_user_role():
-  """Get the current user's role"""
-  user = anvil.users.get_user()
-  if not user:
-    return None
-  return user.get('role', 'staff')
+  return active_user_role(anvil.users.get_user())
 
 
 @anvil.server.callable
 def is_admin():
-  """Check if current user is admin"""
-  role = get_current_user_role()
-  return role == 'admin'
+  return get_current_user_role() == 'admin'
 
 
-@anvil.server.callable
 def require_admin():
-  """Raise exception if user is not admin"""
-  if not is_admin():
-    raise Exception("Admin access required for this action")
-
-
-def require_user_approval_admin():
   user = anvil.users.get_user()
-  if user is None or not user['enabled'] or user.get('role') != 'admin':
+  if active_user_role(user) != 'admin':
     raise PermissionError("An active admin account is required.")
   return user
 
@@ -1902,13 +1906,13 @@ def approval_requests(status):
 
 @anvil.server.callable
 def get_pending_signup_count():
-  require_user_approval_admin()
+  require_admin()
   return len(approval_requests(None))
 
 
 @anvil.server.callable
 def list_signup_requests(view='pending', page=0):
-  require_user_approval_admin()
+  require_admin()
   if view not in ('pending', 'declined'):
     raise ValueError("Choose Pending or Declined.")
   if type(page) is not int or page < 0:
@@ -1930,7 +1934,7 @@ def list_signup_requests(view='pending', page=0):
 @anvil.server.callable
 @tables.in_transaction
 def review_signup_request(user_id, approve, role=None, view='pending'):
-  admin = require_user_approval_admin()
+  admin = require_admin()
   if type(approve) is not bool or view not in ('pending', 'declined'):
     raise ValueError("Choose Approve or Decline.")
   if approve and role not in ('staff', 'admin'):
@@ -1958,6 +1962,7 @@ def update_order_fulfillment(order_id, new_status, notes):
   Update order fulfillment status
   WHY: Track which orders are complete/partial/pending
   """
+  require_staff()
   try:
     user = anvil.users.get_user()
     order = app_tables.machform_orders.get_by_id(order_id)
@@ -2006,6 +2011,12 @@ def _machform_webhook_secret():
   except Exception:
     # A missing Secrets service or unset secret leaves the receiver disabled.
     return None
+
+
+@anvil.server.callable
+def get_inventory_phone_url():
+  require_admin()
+  return anvil.server.get_app_origin('published').rstrip('/') + '/'
 
 
 @anvil.server.callable
