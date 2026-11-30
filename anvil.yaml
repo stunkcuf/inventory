@@ -107,7 +107,7 @@ db_schema:
     server: full
     title: center_supplies
   files:
-    client: full
+    client: none
     columns:
     - admin_ui: {width: 200}
       client_hidden: null
@@ -125,7 +125,7 @@ db_schema:
     server: full
     title: Files
   inventory:
-    client: full
+    client: none
     columns:
     - admin_ui: {width: 123}
       client_hidden: null
@@ -345,7 +345,7 @@ db_schema:
     server: full
     title: machform_inbox
   machform_orders:
-    client: full
+    client: none
     columns:
     - admin_ui: {width: 200}
       client_hidden: null
@@ -560,7 +560,7 @@ db_schema:
     server: full
     title: stock_counts
   stock_transactions:
-    client: full
+    client: none
     columns:
     - admin_ui: {width: 200}
       client_hidden: false
@@ -600,7 +600,7 @@ db_schema:
     server: full
     title: stock_transactions
   summary_2025:
-    client: full
+    client: none
     columns:
     - admin_ui: {width: 200}
       client_hidden: null
