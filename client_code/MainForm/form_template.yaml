@@ -52,6 +52,7 @@ components:
   properties: {interval: 0}
   type: Timer
 container:
+  event_bindings: {show: sign_in_when_visible}
   properties: {html: '@theme:standard-page.html'}
   type: HtmlTemplate
 is_package: true
