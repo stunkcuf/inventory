@@ -281,6 +281,18 @@ color_scheme:
       - {color: 'rgba(255, 181, 155, 0.11)', name: Primary Overlay 3}
       name: Manarola Dark
 roles:
+- components: [Link]
+  name: mobile-nav-more
+- components: [FlowPanel]
+  name: mobile-nav-secondary
+- components: [FlowPanel]
+  name: mobile-nav-secondary-open
+- components: [FlowPanel]
+  name: supply-task-toolbar
+- components: [LinearPanel]
+  name: supply-task-card
+- components: [Button]
+  name: supply-task-action
 - components: [FlowPanel]
   name: shopping-list-toolbar
 - components: [Label]

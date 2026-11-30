@@ -12,6 +12,14 @@ components:
   - name: link_receiving
     properties: {icon: 'fa:truck', text: Receiving}
     type: Link
+  - name: link_more
+    properties: {icon: 'fa:ellipsis-h', text: More, role: mobile-nav-more, visible: false}
+    type: Link
+  layout_properties: {slot: navigation}
+  name: navbar_links
+  properties: {align: left, visible: false}
+  type: FlowPanel
+- components:
   - name: link_shopping_list
     properties: {icon: 'fa:shopping-cart', text: Shopping List, visible: false}
     type: Link
@@ -24,9 +32,9 @@ components:
   - name: link_admin
     properties: {icon: 'fa:cog', text: Admin, visible: false}
     type: Link
-  layout_properties: {slot: navigation}
-  name: navbar_links
-  properties: {align: left, visible: false}
+  layout_properties: {slot: secondary-navigation}
+  name: secondary_links
+  properties: {align: left, role: mobile-nav-secondary, visible: false}
   type: FlowPanel
 - layout_properties: {slot: account}
   name: link_logout

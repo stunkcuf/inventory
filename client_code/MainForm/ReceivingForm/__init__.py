@@ -8,7 +8,7 @@ class ReceivingForm(ReceivingFormTemplate):
   def __init__(self, **properties):
     self.init_components(**properties)
     self.orders = {}
-    toolbar = FlowPanel(align='left', role='shopping-list-toolbar')
+    toolbar = FlowPanel(align='left', role='supply-task-toolbar')
     self.po_selector = DropDown(placeholder="Select a purchase order")
     self.po_selector.set_event_handler('change', self.show_order)
     toolbar.add_component(self.po_selector)
@@ -47,12 +47,12 @@ class ReceivingForm(ReceivingFormTemplate):
     if not lines:
       self.lines.add_component(Label(text="No POs with saved quantities yet. Add one from Shopping List."))
     for line in lines:
-      card = LinearPanel(role='workspace-surface')
+      card = LinearPanel(role=['workspace-surface', 'supply-task-card'])
       card.add_component(Label(text=f"{line['item']} · {line['category']}", bold=True))
       due = line['ordered'] - line['received']
       card.add_component(Label(text=f"Ordered {line['ordered']} · Received {line['received']} · Due {due}"))
       if due:
-        receive = Button(text="Record receipt", icon="fa:check", role='workspace-primary')
+        receive = Button(text="Record receipt", icon="fa:check", role=['workspace-primary', 'supply-task-action'])
         receive.set_event_handler('click', self.receipt_handler(line))
         card.add_component(receive)
       self.lines.add_component(card)

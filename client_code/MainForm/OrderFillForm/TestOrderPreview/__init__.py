@@ -1,5 +1,5 @@
 from ._anvil_designer import TestOrderPreviewTemplate
-from anvil import Button, DropDown, FlowPanel, Label, LinearPanel, Notification, TextBox
+from anvil import Button, DropDown, Label, LinearPanel, Notification, TextBox, alert
 
 
 class TestOrderPreview(TestOrderPreviewTemplate):
@@ -71,7 +71,7 @@ class TestOrderPreview(TestOrderPreviewTemplate):
     ))
 
     for line, due in zip(request['lines'], remaining):
-      card = LinearPanel(role='workspace-surface')
+      card = LinearPanel(role=['workspace-surface', 'supply-task-card'])
       card.add_component(Label(text=line['name'], bold=True))
       if line['per_classroom']:
         basis = (f"{line['requested']} per classroom × {request['classrooms']} classrooms "
@@ -87,21 +87,22 @@ class TestOrderPreview(TestOrderPreviewTemplate):
       if shortage:
         card.add_component(Label(text=f"Short by {shortage} with current TEST stock", bold=True))
       if due and line['available']:
-        controls = FlowPanel(align='left', role='shopping-list-toolbar')
         maximum = min(due, line['available'])
-        quantity = TextBox(type='number', text=maximum, tooltip=f"Quantity to fill for {line['name']}")
-        controls.add_component(quantity)
-        record = Button(text="Record TEST fill", icon="fa:check", role='workspace-primary')
-        record.set_event_handler('click', self.fill_handler(line, quantity, maximum))
-        controls.add_component(record)
-        card.add_component(controls)
+        record = Button(text="Fill TEST item", icon="fa:check",
+                        role=['workspace-primary', 'supply-task-action'])
+        record.set_event_handler('click', self.fill_handler(line, maximum))
+        card.add_component(record)
       self.details.add_component(card)
 
   def total_requested(self, request, line):
     return line['requested'] * (request['classrooms'] if line['per_classroom'] else 1)
 
-  def fill_handler(self, line, quantity, maximum):
+  def fill_handler(self, line, maximum):
     def record_fill(**event_args):
+      quantity = TextBox(type='number', text=maximum, tooltip='Quantity to fill')
+      if not alert(quantity, title=f"Fill {line['name']}",
+                   buttons=[('Record TEST fill', True), ('Cancel', False)]):
+        return
       value = quantity.text
       if (not isinstance(value, (int, float)) or not 1 <= value <= maximum
           or value != int(value)):

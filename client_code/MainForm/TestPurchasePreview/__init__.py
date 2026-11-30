@@ -1,5 +1,5 @@
 from ._anvil_designer import TestPurchasePreviewTemplate
-from anvil import Button, DropDown, FlowPanel, Label, LinearPanel, Notification, TextBox
+from anvil import Button, DropDown, Label, LinearPanel, Notification, TextBox, alert
 
 
 # Shared only by the TEST dialogs in this browser session.
@@ -48,11 +48,12 @@ class TestPurchasePreview(TestPurchasePreviewTemplate):
     for line in purchase['lines']:
       received = sum(amount for _, amount in line['receipts'])
       due = line['ordered'] - received
-      card = LinearPanel(role='workspace-surface')
+      card = LinearPanel(role=['workspace-surface', 'supply-task-card'])
       card.add_component(Label(text=line['item'], bold=True))
       card.add_component(Label(text=f"Ordered {line['ordered']} · Received {received} · Due {due}"))
-      for slip, amount in line['receipts']:
-        card.add_component(Label(text=f"{slip} · Received {amount}"))
+      if self.history:
+        for slip, amount in line['receipts']:
+          card.add_component(Label(text=f"{slip} · Received {amount}"))
       if self.history and not line['receipts']:
         card.add_component(Label(text="No TEST receipts recorded."))
       if not self.history and due:
@@ -60,14 +61,19 @@ class TestPurchasePreview(TestPurchasePreviewTemplate):
       self.details.add_component(card)
 
   def add_receipt_controls(self, card, line, due):
-    controls = FlowPanel(align='left', role='shopping-list-toolbar')
-    quantity = TextBox(type='number', text=min(2, due), tooltip='Quantity received')
-    reference = TextBox(placeholder='Packing slip reference', tooltip='Packing slip reference')
-    controls.add_component(quantity)
-    controls.add_component(reference)
-    receive = Button(text="Record TEST receipt", icon="fa:check", role='workspace-primary')
+    receive = Button(text="Receive TEST item", icon="fa:check",
+                     role=['workspace-primary', 'supply-task-action'])
 
     def record_receipt(**event_args):
+      fields = LinearPanel()
+      fields.add_component(Label(text="Quantity received"))
+      quantity = TextBox(type='number', text=min(2, due))
+      reference = TextBox(placeholder='Packing slip reference', tooltip='Packing slip reference')
+      fields.add_component(quantity)
+      fields.add_component(reference)
+      if not alert(fields, title=f"Receive {line['item']}",
+                   buttons=[('Record TEST receipt', True), ('Cancel', False)]):
+        return
       amount = quantity.text
       slip = (reference.text or '').strip().upper()
       if (not isinstance(amount, (int, float)) or not 1 <= amount <= due
@@ -86,5 +92,4 @@ class TestPurchasePreview(TestPurchasePreviewTemplate):
       self.show_purchase()
 
     receive.set_event_handler('click', record_receipt)
-    controls.add_component(receive)
-    card.add_component(controls)
+    card.add_component(receive)

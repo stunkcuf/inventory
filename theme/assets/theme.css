@@ -370,3 +370,75 @@ MOBILE OPTIMIZATION
   font-weight: 600;
   cursor: default;
 }
+
+.inventory-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.inventory-navigation .anvil-role-mobile-nav-more {
+  display: none !important;
+}
+
+.anvil-role-supply-task-toolbar .flow-panel-gutter {
+  align-items: center;
+  justify-content: flex-start !important;
+}
+
+@media (max-width: 768px) {
+  .inventory-navigation { display: block; }
+  .inventory-navigation :is(.inventory-main-links, .inventory-extra-links) .flow-panel-gutter {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    margin: 0 !important;
+  }
+
+  .inventory-navigation :is(.inventory-main-links, .inventory-extra-links) .flow-panel-gutter > * {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-more {
+    display: inline-flex !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-secondary {
+    display: none !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-secondary-open {
+    border-top: 1px solid #e4edf0;
+    margin-top: 4px;
+  }
+
+  .inventory-navigation a {
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: .875rem;
+  }
+
+  .anvil-role-supply-task-toolbar .flow-panel-gutter {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .anvil-role-supply-task-toolbar .anvil-button,
+  .anvil-role-supply-task-card .anvil-button {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .anvil-role-supply-task-card {
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #e4edf0;
+  }
+
+  .anvil-role-supply-task-action .btn,
+  .btn.anvil-role-supply-task-action {
+    min-height: 44px;
+  }
+}

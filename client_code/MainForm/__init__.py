@@ -35,6 +35,8 @@ class MainForm(MainFormTemplate):
       link.visible = self.user_role == 'admin'
     self.link_receiving.visible = (self.user_role or 'staff') in ('admin', 'staff')
     self.navbar_links.visible = True
+    self.secondary_links.visible = self.user_role == 'admin'
+    self.link_more.visible = self.user_role == 'admin'
     self.link_logout.visible = True
     self.go_to_inventory()
     self.refresh_task_counts()
@@ -62,9 +64,18 @@ class MainForm(MainFormTemplate):
     self.content_panel.add_component(form)
     self.page_heading.text = heading or ''
     self.page_heading.visible = bool(heading)
+    self.set_more_menu(False)
     for candidate in (self.link_inventory, self.link_stock_counts, self.order_filling,
                       self.link_receiving, *self.admin_links):
       candidate.role = 'selected' if candidate is link else None
+
+  @handle("link_more", "click")
+  def toggle_more_menu(self, **event_args):
+    self.set_more_menu(self.secondary_links.role != 'mobile-nav-secondary-open')
+
+  def set_more_menu(self, opened):
+    self.secondary_links.role = 'mobile-nav-secondary-open' if opened else 'mobile-nav-secondary'
+    self.link_more.text = 'Less' if opened else 'More'
 
   def show_admin_page(self, form_type, link, heading=None):
     if self.user_role == 'admin':
