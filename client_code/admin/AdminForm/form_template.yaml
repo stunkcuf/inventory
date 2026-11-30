@@ -82,5 +82,8 @@ components:
   name: phone_panel
   properties: {role: inventory-admin-card}
   type: LinearPanel
+- name: phone_qr_encoder
+  properties: {html: '@theme:inventory-phone-qr.html', visible: false}
+  type: HtmlTemplate
 container: {type: ColumnPanel}
 is_package: true

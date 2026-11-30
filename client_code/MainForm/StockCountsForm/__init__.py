@@ -10,7 +10,7 @@ class StockCountsForm(StockCountsFormTemplate):
     self.page = 0
     self.description = Label(role='workspace-status')
     self.add_component(self.description)
-    toolbar = FlowPanel(align='left', role='shopping-list-toolbar')
+    toolbar = FlowPanel(align='left', role='supply-task-toolbar')
     self.view = DropDown(items=[
       ('Due for count', 'due'), ('All items', 'all'),
       ('Awaiting review', 'review'), ('Recent counts', 'history'),
@@ -74,7 +74,7 @@ class StockCountsForm(StockCountsFormTemplate):
     self.page = min(self.page, (len(rows) - 1) // 20)
     start = self.page * 20
     for row in rows[start:start + 20]:
-      card = LinearPanel(role='workspace-surface')
+      card = LinearPanel(role=['workspace-surface', 'supply-task-card'])
       name = f"{row['item']} · {row['category']}" if row['category'] else row['item']
       card.add_component(Label(text=name, bold=True))
       if view in ('due', 'all'):
@@ -107,7 +107,7 @@ class StockCountsForm(StockCountsFormTemplate):
     if row['pending']:
       card.add_component(Label(text="Awaiting review"))
       return
-    button = Button(text="Record count", role='workspace-primary')
+    button = Button(text="Record count", role=['workspace-primary', 'supply-task-action'])
     button.set_event_handler('click', self.count_handler(row))
     card.add_component(button)
 

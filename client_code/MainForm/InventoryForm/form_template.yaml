@@ -32,7 +32,7 @@ components:
   name: inventory_toolbar
   properties:
     col_widths: '{"ITEMS":17,"CATEGY":11,"SUBCAT":13,"ACTION":19}'
-    role: workspace-surface
+    role: [workspace-surface, inventory-filter-panel]
   type: ColumnPanel
 - components:
   - name: repeating_panel_1
@@ -41,7 +41,7 @@ components:
   layout_properties: {full_width_row: true, grid_position: 'LTKURE,TMYPSI'}
   name: data_grid_1
   properties:
-    role: inventory-table
+    role: [inventory-table, stock-table]
     columns:
     - {data_key: label_name, id: JKSDUP, title: Item}
     - {data_key: label_on_hand, id: VJQQOR, expand: false, title: On hand, width: 96}

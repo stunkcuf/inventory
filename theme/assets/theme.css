@@ -202,12 +202,8 @@ MOBILE OPTIMIZATION
     margin: 8px !important;
   }
 
-  /* Better input fields */
-  input[type="text"], 
-  textarea, 
-  select,
-  .anvil-textbox,
-  .anvil-dr
+}
+
 /* Work surfaces share the header's teal accent and neutral borders. */
 .inventory-workspace .anvil-role-workspace-surface,
 .inventory-workspace .anvil-role-inventory-table {
@@ -230,7 +226,7 @@ MOBILE OPTIMIZATION
   border-bottom: 1px solid #e8eef2;
 }
 
-.inventory-workspace .anvil-role-inventory-table .anvil-data-grid-header {
+.inventory-workspace .anvil-role-inventory-table .auto-grid-header {
   background: #ecf4f6;
   color: #304653;
   border-color: #dce5eb;
@@ -365,4 +361,211 @@ MOBILE OPTIMIZATION
   color: #304653;
   font-weight: 600;
   cursor: default;
+}
+
+.inventory-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.inventory-navigation .anvil-role-mobile-nav-more {
+  display: none !important;
+}
+
+.anvil-role-supply-task-toolbar .flow-panel-gutter {
+  align-items: center;
+  justify-content: flex-start !important;
+}
+
+@media (max-width: 768px) {
+  .inventory-navigation { display: block; }
+  .inventory-navigation :is(.inventory-main-links, .inventory-extra-links) .flow-panel-gutter {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    margin: 0 !important;
+  }
+
+  .inventory-navigation :is(.inventory-main-links, .inventory-extra-links) .flow-panel-gutter > * {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-more {
+    display: inline-flex !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-secondary {
+    display: none !important;
+  }
+
+  .inventory-navigation .anvil-role-mobile-nav-secondary-open {
+    border-top: 1px solid #e4edf0;
+    margin-top: 4px;
+  }
+
+  .inventory-navigation a {
+    min-height: 44px;
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+
+  .anvil-role-supply-task-toolbar .flow-panel-gutter {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .anvil-role-supply-task-toolbar .anvil-button,
+  .anvil-role-supply-task-card .anvil-button {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .anvil-role-supply-task-card {
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #e4edf0;
+  }
+
+  .anvil-role-supply-task-action .btn,
+  .btn.anvil-role-supply-task-action {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .inventory-workspace :is(.anvil-role-stock-table, .anvil-role-shopping-table) {
+    background: transparent;
+    border: 0;
+  }
+
+  .inventory-workspace :is(.anvil-role-stock-table, .anvil-role-shopping-table) .auto-grid-header {
+    display: none !important;
+  }
+
+  .inventory-workspace :is(.anvil-role-inventory-table-row, .anvil-role-shopping-row, .anvil-role-shopping-row-ordered) {
+    display: grid !important;
+    gap: 4px 8px;
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid #dce5eb;
+    border-radius: 10px;
+    background: #fff;
+  }
+
+  .inventory-workspace :is(.anvil-role-inventory-table-row, .anvil-role-shopping-row, .anvil-role-shopping-row-ordered) > .data-row-col {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 0 !important;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .inventory-workspace :is(.anvil-role-shopping-row, .anvil-role-shopping-row-ordered) {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, .8fr));
+    grid-template-areas:
+      "item item item"
+      "department quantity price"
+      "status status status";
+  }
+
+  .inventory-workspace .anvil-role-shopping-row-ordered { background: #e8f5ed; }
+  .anvil-role-shopping-table [data-grid-col-id="VJQQOR"] { grid-area: item; }
+  .anvil-role-shopping-table [data-grid-col-id="JKSDUP"] { grid-area: department; }
+  .anvil-role-shopping-table [data-grid-col-id="LBWNFU"] { grid-area: quantity; }
+  .anvil-role-shopping-table [data-grid-col-id="OJLQEN"] { grid-area: price; }
+  .anvil-role-shopping-table [data-grid-col-id="RTETBL"] { grid-area: status; }
+
+  .inventory-workspace .anvil-role-inventory-table-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "item item item"
+      "category category category"
+      "onhand minimum order"
+      "actions actions actions";
+  }
+
+  .anvil-role-stock-table [data-grid-col-id="JKSDUP"] { grid-area: item; }
+  .anvil-role-stock-table [data-grid-col-id="EETLTO"] { grid-area: category; }
+  .anvil-role-stock-table [data-grid-col-id="VJQQOR"] { grid-area: onhand; }
+  .anvil-role-stock-table [data-grid-col-id="OJLQEN"] { grid-area: minimum; }
+  .anvil-role-stock-table [data-grid-col-id="WHXONE"] { grid-area: order; }
+  .anvil-role-stock-table [data-grid-col-id="HKMLCQ"] { grid-area: actions; }
+
+  .anvil-role-shopping-table [data-grid-col-id="JKSDUP"]::before { content: "Department"; }
+  .anvil-role-shopping-table [data-grid-col-id="LBWNFU"]::before { content: "Qty to buy"; }
+  .anvil-role-shopping-table [data-grid-col-id="OJLQEN"]::before { content: "Unit price"; }
+  .anvil-role-stock-table [data-grid-col-id="VJQQOR"]::before { content: "On hand"; }
+  .anvil-role-stock-table [data-grid-col-id="OJLQEN"]::before { content: "Minimum"; }
+  .anvil-role-stock-table [data-grid-col-id="WHXONE"]::before { content: "To order"; }
+
+  .inventory-workspace :is(.anvil-role-stock-table, .anvil-role-shopping-table) .data-row-col::before {
+    display: block;
+    color: #496171;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .inventory-workspace .anvil-role-shopping-order-check label {
+    min-height: 44px;
+    padding: 0;
+    gap: 10px;
+  }
+
+  .inventory-workspace .anvil-role-shopping-order-check input {
+    position: static;
+    margin: 0 !important;
+  }
+
+  .inventory-workspace .anvil-role-shopping-order-check .checkbox { margin: 0; }
+
+  .inventory-workspace .anvil-role-shopping-table .anvil-role-shopping-row:focus-within {
+    background: #fff;
+    border-color: #197987;
+  }
+
+  .inventory-workspace :is(.anvil-role-stock-table, .anvil-role-shopping-table) .data-row-col > .anvil-component {
+    margin-block: 2px !important;
+  }
+
+  .inventory-workspace :is(.anvil-role-shopping-list-toolbar, .anvil-role-inventory-filter-panel) {
+    overflow-wrap: anywhere;
+  }
+
+  .inventory-workspace :is(.anvil-role-shopping-list-toolbar, .anvil-role-inventory-filter-panel) .flow-panel-gutter {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin: 0 !important;
+  }
+
+  .inventory-workspace :is(.anvil-role-shopping-list-toolbar, .anvil-role-inventory-filter-panel) .flow-panel-gutter > * {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .inventory-workspace :is(.anvil-role-shopping-list-toolbar, .anvil-role-inventory-filter-panel) .anvil-button {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+
+  .inventory-workspace .anvil-role-shopping-supplier-heading {
+    margin-block: 4px !important;
+    padding: 8px 10px;
+    font-size: 15px;
+  }
+
+  .inventory-workspace :is(.anvil-role-workspace-surface, .anvil-role-inventory-admin-card, .anvil-role-outlined-card) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .inventory-workspace .anvil-role-inventory-admin-card {
+    min-height: auto;
+    margin-bottom: 12px;
+  }
 }

@@ -61,7 +61,8 @@ class ShoppingListForm(ShoppingListFormTemplate):
         print_button.set_event_handler('click', self.print_supplier_handler(supplier))
         actions.add_component(print_button)
       self.supplier_sections.add_component(actions)
-      grid = DataGrid(columns=SHOPPING_COLUMNS, role='inventory-table', rows_per_page=25)
+      grid = DataGrid(columns=SHOPPING_COLUMNS, role=['inventory-table', 'shopping-table'],
+                      rows_per_page=25, show_page_controls=len(items) > 25)
       grid.add_component(RepeatingPanel(item_template=RowTemplate3, items=items))
       self.supplier_sections.add_component(grid)
 
