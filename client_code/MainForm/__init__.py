@@ -1,5 +1,6 @@
 from ._anvil_designer import MainFormTemplate
 from anvil import *
+from anvil.js import get_dom_node
 import anvil.users
 import anvil.server
 from .InventoryForm import InventoryForm
@@ -17,8 +18,13 @@ from .OrderFillForm import OrderFillForm
 class MainForm(MainFormTemplate):
   def __init__(self, **properties):
     self.init_components(**properties)
+    self.user_role = None
+    self.sign_in_started = False
 
-    # Require login
+  def sign_in_when_visible(self, **event_args):
+    if self.sign_in_started:
+      return
+    self.sign_in_started = True
     self.user = anvil.users.login_with_form()
     if not self.user:
       alert("You must log in to access the inventory system")
@@ -38,6 +44,7 @@ class MainForm(MainFormTemplate):
     for link in self.admin_links:
       link.visible = self.user_role == 'admin'
     self.link_receiving.visible = (self.user_role or 'staff') in ('admin', 'staff')
+    self.show_sign_in_brand(False)
     self.navbar_links.visible = True
     self.secondary_links.visible = self.user_role == 'admin'
     self.link_more.visible = self.user_role == 'admin'
@@ -45,6 +52,10 @@ class MainForm(MainFormTemplate):
     self.go_to_inventory()
     self.refresh_task_counts()
     self.task_count_timer.interval = 120
+
+  def show_sign_in_brand(self, visible):
+    mark = get_dom_node(self).querySelector('.inventory-sign-in')
+    mark.hidden = not visible
 
   @handle("task_count_timer", "tick")
   def refresh_task_counts(self, **event_args):
@@ -63,7 +74,12 @@ class MainForm(MainFormTemplate):
       link.icon = 'fa:bell' if count else idle_icon
 
   def show_page(self, form_type, link, heading=None):
+    if self.user_role is None:
+      return
     form = form_type()
+    # A form can finish loading after logout has started.
+    if self.user_role is None:
+      return
     self.content_panel.clear()
     self.content_panel.add_component(form)
     self.page_heading.text = heading or ''
@@ -134,6 +150,15 @@ class MainForm(MainFormTemplate):
   @handle("link_logout", "click")
   def link_logout_click(self, **event_args):
     if confirm("Log out of Inventory Management?"):
-      anvil.users.logout()
+      self.user = None
+      self.user_role = None
       self.task_count_timer.interval = 0
+      self.content_panel.clear()
+      self.page_heading.text = ''
+      self.page_heading.visible = False
+      self.navbar_links.visible = False
+      self.secondary_links.visible = False
+      self.link_logout.visible = False
+      self.show_sign_in_brand(True)
+      anvil.users.logout()
       anvil.open_form('MainForm')
