@@ -17,6 +17,7 @@ from .OrderFillForm import OrderFillForm
 class MainForm(MainFormTemplate):
   def __init__(self, **properties):
     self.init_components(**properties)
+    self.user_role = None
 
     # Require login
     self.user = anvil.users.login_with_form()
@@ -63,7 +64,12 @@ class MainForm(MainFormTemplate):
       link.icon = 'fa:bell' if count else idle_icon
 
   def show_page(self, form_type, link, heading=None):
+    if self.user_role is None:
+      return
     form = form_type()
+    # A form can finish loading after logout has started.
+    if self.user_role is None:
+      return
     self.content_panel.clear()
     self.content_panel.add_component(form)
     self.page_heading.text = heading or ''
@@ -134,6 +140,14 @@ class MainForm(MainFormTemplate):
   @handle("link_logout", "click")
   def link_logout_click(self, **event_args):
     if confirm("Log out of Inventory Management?"):
-      anvil.users.logout()
+      self.user = None
+      self.user_role = None
       self.task_count_timer.interval = 0
+      self.content_panel.clear()
+      self.page_heading.text = ''
+      self.page_heading.visible = False
+      self.navbar_links.visible = False
+      self.secondary_links.visible = False
+      self.link_logout.visible = False
+      anvil.users.logout()
       anvil.open_form('MainForm')
