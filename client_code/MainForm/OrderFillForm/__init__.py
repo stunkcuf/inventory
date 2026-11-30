@@ -1,5 +1,6 @@
 from ._anvil_designer import OrderFillFormTemplate
-from anvil import Label, LinearPanel, Notification
+from anvil import Label, LinearPanel, Notification, alert
+from .TestOrderPreview import TestOrderPreview
 import anvil.server
 
 
@@ -9,6 +10,10 @@ class OrderFillForm(OrderFillFormTemplate):
     self.dd_filter_status.items = ["All", "Pending", "Partial", "Filled", "Cancelled"]
     self.dd_filter_status.selected_value = "All"
     self.refresh_orders()
+
+  def open_test_preview(self, **event_args):
+    alert(TestOrderPreview(), title="Order Filling · TEST preview",
+          buttons=[("Close", True)], large=True)
 
   def refresh_orders(self, **event_args):
     try:
