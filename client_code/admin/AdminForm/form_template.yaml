@@ -72,7 +72,7 @@ components:
     properties: {bold: true, font_size: 18, text: Inventory on your phone}
     type: Label
   - name: phone_description
-    properties: {text: Scan the QR code to open Inventory and add it to your iPhone or iPad Home Screen.}
+    properties: {text: Use the same QR code to open Inventory on iPhone, iPad, and Android.}
     type: Label
   - event_bindings: {click: phone_setup_click}
     name: link_phone_setup

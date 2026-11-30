@@ -25,13 +25,17 @@ class AdminForm(AdminFormTemplate):
     try:
       panel.add_component(Image(source=window.inventoryPhoneQr(url), height=240,
                                 alt_text="Scan to open Inventory"))
-      panel.add_component(Label(text="Scan with Camera or open the link below in Safari."))
+      panel.add_component(Label(text="Scan the QR code with your phone’s camera, or open the link below."))
     except Exception:
-      panel.add_component(Label(text="Open the link below in Safari on your iPhone or iPad."))
+      panel.add_component(Label(text="Open the link below on your phone or tablet."))
 
     panel.add_component(Link(text="Open live Inventory", url=url))
-    panel.add_component(Label(text="In Safari, tap Share, then Add to Home Screen."))
-    panel.add_component(Label(text="Leave Open as Web App on if shown, then tap Add."))
+    panel.add_component(Label(text="iPhone and iPad", bold=True))
+    panel.add_component(Label(text="In Safari, tap Share → Add to Home Screen. "
+                                   "Leave Open as Web App on if shown, then tap Add."))
+    panel.add_component(Label(text="Android", bold=True))
+    panel.add_component(Label(text="In Chrome, tap ⋮ → Add to Home screen. "
+                                   "If prompted, choose Install or Create shortcut."))
     panel.add_component(Label(text="Use the Inventory icon to open this same app and sign in as usual. "
                                    "No extra app is required."))
     alert(panel, title="Inventory on your phone", buttons=[("Done", None)])
