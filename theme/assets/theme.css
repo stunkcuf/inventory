@@ -202,12 +202,8 @@ MOBILE OPTIMIZATION
     margin: 8px !important;
   }
 
-  /* Better input fields */
-  input[type="text"], 
-  textarea, 
-  select,
-  .anvil-textbox,
-  .anvil-dr
+}
+
 /* Work surfaces share the header's teal accent and neutral borders. */
 .inventory-workspace .anvil-role-workspace-surface,
 .inventory-workspace .anvil-role-inventory-table {
@@ -352,6 +348,14 @@ MOBILE OPTIMIZATION
 
 .inventory-workspace .anvil-role-shopping-order-check input {
   accent-color: #124b55;
+}
+
+@media (max-width: 768px) {
+  .inventory-workspace .anvil-role-shopping-order-check input {
+    position: static;
+    flex: 0 0 auto;
+    margin: 0 8px 0 0 !important;
+  }
 }
 
 .inventory-workspace .anvil-role-shopping-item-link,
