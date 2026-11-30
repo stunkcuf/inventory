@@ -186,3 +186,7 @@ class AdminForm(AdminFormTemplate):
       return
     Notification(f"Stock counts are due every {interval.selected_value} days.", style='success').show()
     get_open_form().refresh_task_counts()
+
+
+  def user_approvals_click(self, **event_args):
+    get_open_form().show_user_approvals()
