@@ -43,8 +43,6 @@ class OrderHistoryForm(OrderHistoryFormTemplate):
 
     except Exception as e:
       print(f"Error loading history: {e}")
-      import traceback
-      traceback.print_exc()
       Notification(f"Error loading history: {str(e)}", style="danger").show()
 
   def apply_filters(self, history):
