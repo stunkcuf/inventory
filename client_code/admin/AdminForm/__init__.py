@@ -3,9 +3,6 @@ from anvil import *
 from anvil.js import await_promise, window
 import anvil.users
 import anvil.server
-import anvil.tables as tables
-import anvil.tables.query as q
-from anvil.tables import app_tables
 
 class AdminForm(AdminFormTemplate):
   def __init__(self, **properties):
@@ -152,7 +149,7 @@ class AdminForm(AdminFormTemplate):
     """Clear all inventory data"""
     if confirm("Are you sure you want to clear ALL inventory data?"):
       try:
-        app_tables.inventory.delete_all_rows()
+        anvil.server.call('clear_inventory')
         Notification("✅ Inventory cleared successfully.", style="success", timeout=3).show()
       except Exception as e:
         print(f"❌ Error clearing inventory: {e}")

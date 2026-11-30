@@ -2,8 +2,6 @@ from ._anvil_designer import InventoryFormTemplate
 from anvil import *
 import anvil.users
 import anvil.server
-from anvil.tables import app_tables
-import anvil.tables as tables
 
 class InventoryForm(InventoryFormTemplate):
   def __init__(self, **properties):
@@ -53,14 +51,16 @@ class InventoryForm(InventoryFormTemplate):
     if alert(content=layout, title="Add New Product", buttons=[("Save", True), ("Cancel", False)], large=True):
       if n_box.text:
         oh, ma = int(oh_box.text or 0), int(ma_box.text or 0)
-        app_tables.inventory.add_row(
-          Item=n_box.text, Category=cat_dd.selected_value, Subcategory=subcat_box.text or None,
-          On_Hand=oh, Minimum_Amt=ma, To_Order=max(0, ma-oh)
-        )
+        try:
+          anvil.server.call('save_inventory_item', None, n_box.text, cat_dd.selected_value,
+                            subcat_box.text or None, oh, ma)
+        except Exception as error:
+          Notification(str(error), style="danger").show()
+          return
         self.refresh_inventory(reset_subcategories=True)
 
   def button_update_stock_click(self, **event_args):
-    all_items = app_tables.inventory.search(tables.order_by("Item"))
+    all_items = anvil.server.call('get_inventory_fast', limit=None)
     item_sel = DropDown(items=[(r['Item'], r) for r in all_items])
     oh_box, ma_box = TextBox(type="number"), TextBox(type="number")
     cat_dd = DropDown(items=["Office", "Center"])
@@ -82,8 +82,10 @@ class InventoryForm(InventoryFormTemplate):
       row = item_sel.selected_value
       if row:
         oh, ma = int(oh_box.text or 0), int(ma_box.text or 0)
-        row.update(
-          On_Hand=oh, Minimum_Amt=ma, Category=cat_dd.selected_value,
-          Subcategory=subcat_box.text or None, To_Order=max(0, ma-oh)
-        )
+        try:
+          anvil.server.call('save_inventory_item', row['id'], None, cat_dd.selected_value,
+                            subcat_box.text or None, oh, ma)
+        except Exception as error:
+          Notification(str(error), style="danger").show()
+          return
         self.refresh_inventory(reset_subcategories=True)
