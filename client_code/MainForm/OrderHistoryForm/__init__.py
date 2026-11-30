@@ -37,15 +37,18 @@ class OrderHistoryForm(OrderHistoryFormTemplate):
       self.update_summary(filtered_history)
 
       if hasattr(self, 'lbl_empty'):
+        self.lbl_empty.text = 'No order history found'
         self.lbl_empty.visible = len(filtered_history) == 0
 
       print(f"Loaded {len(filtered_history)} order history records")
+      return True
 
     except Exception as e:
       print(f"Error loading history: {e}")
-      import traceback
-      traceback.print_exc()
-      Notification(f"Error loading history: {str(e)}", style="danger").show()
+      if hasattr(self, 'lbl_empty'):
+        self.lbl_empty.text = f"Could not load order history: {e}"
+        self.lbl_empty.visible = True
+      return False
 
   def apply_filters(self, history):
     """Apply category and date filters"""
@@ -118,8 +121,8 @@ class OrderHistoryForm(OrderHistoryFormTemplate):
   @handle("btn_refresh", "click")
   def btn_refresh_click(self, **event_args):
     """Refresh button clicked"""
-    self.refresh_history()
-    Notification("Order history refreshed", style="info", timeout=2).show()
+    if self.refresh_history():
+      Notification("Order history refreshed", style="info", timeout=2).show()
 
   @handle("btn_export", "click")
   def btn_export_click(self, **event_args):
