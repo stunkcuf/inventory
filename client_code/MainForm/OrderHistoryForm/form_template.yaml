@@ -8,6 +8,11 @@ components:
   name: title_card
   properties: {}
   type: ColumnPanel
+- event_bindings: {click: open_test_preview}
+  layout_properties: {grid_position: 'TESTPR,PREVIE'}
+  name: test_preview_button
+  properties: {icon: 'fa:flask', role: workspace-primary, text: Open TEST order history}
+  type: Button
 - components:
   - components:
     - layout_properties: {}

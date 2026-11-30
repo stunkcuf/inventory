@@ -3,12 +3,17 @@ from anvil import *
 import anvil.users
 import anvil.server
 from datetime import datetime, timedelta
+from ..TestPurchasePreview import TestPurchasePreview
 
 class OrderHistoryForm(OrderHistoryFormTemplate):
   def __init__(self, **properties):
     self.init_components(**properties)
     self.setup_filters()
     self.refresh_history()
+
+  def open_test_preview(self, **event_args):
+    alert(TestPurchasePreview(history=True), title="Order History · TEST preview",
+          buttons=[("Close", True)], large=True)
 
   def setup_filters(self):
     """Setup filter dropdowns"""

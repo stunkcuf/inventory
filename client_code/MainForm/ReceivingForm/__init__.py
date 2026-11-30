@@ -1,6 +1,7 @@
 from ._anvil_designer import ReceivingFormTemplate
 from anvil import Button, DropDown, FlowPanel, Label, LinearPanel, Notification, TextBox, alert, get_open_form
 import anvil.server
+from ..TestPurchasePreview import TestPurchasePreview
 
 
 class ReceivingForm(ReceivingFormTemplate):
@@ -14,10 +15,16 @@ class ReceivingForm(ReceivingFormTemplate):
     refresh = Button(text="Refresh", icon="fa:refresh", role='workspace-button')
     refresh.set_event_handler('click', self.load_orders)
     toolbar.add_component(refresh)
+    preview = Button(text="Open TEST receiving preview", icon="fa:flask", role='workspace-primary')
+    preview.set_event_handler('click', self.open_test_preview)
+    toolbar.add_component(preview)
     self.add_component(toolbar)
     self.lines = LinearPanel()
     self.add_component(self.lines)
     self.load_orders()
+
+  def open_test_preview(self, **event_args):
+    alert(TestPurchasePreview(), title="Receiving · TEST preview", buttons=[("Close", True)], large=True)
 
   def load_orders(self, **event_args):
     try:
