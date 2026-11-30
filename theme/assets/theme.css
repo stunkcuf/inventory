@@ -569,3 +569,50 @@ MOBILE OPTIMIZATION
     margin-bottom: 12px;
   }
 }
+
+.inventory-shell:has(.inventory-sign-in:not([hidden])) {
+  background: radial-gradient(ellipse at center, #f9fcfb, #e2f0ee 72%, #d4e7e5);
+}
+
+.inventory-sign-in {
+  position: fixed;
+  z-index: 1041;
+  inset: 0;
+  pointer-events: none;
+}
+
+body:has(.inventory-sign-in:not([hidden])) .modal-backdrop.in {
+  opacity: .20;
+}
+
+.inventory-sign-in[hidden] {
+  display: none;
+}
+
+.inventory-sign-in-mark {
+  position: absolute;
+  top: clamp(200px, 30vh, 285px);
+  display: grid;
+  place-items: center;
+  width: clamp(184px, 18vw, 252px);
+  aspect-ratio: 2.15;
+  padding: 20px;
+  border: 1px solid #315b71;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #12354f, #0c263a);
+  box-shadow: 0 12px 40px #124b5526;
+  transform: translate(-50%, -50%);
+}
+
+.inventory-sign-in-mark:first-child { left: calc(50% - clamp(280px, 25vw, 380px)); }
+.inventory-sign-in-mark:last-child { left: calc(50% + clamp(280px, 25vw, 380px)); }
+
+.inventory-sign-in-mark img {
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 1000px) {
+  .inventory-sign-in-mark { display: none; }
+}
