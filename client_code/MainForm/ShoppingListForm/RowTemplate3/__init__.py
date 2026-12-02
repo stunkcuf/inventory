@@ -18,7 +18,13 @@ class RowTemplate3(RowTemplate3Template):
     self.add_purchase_link.visible = not self.item['Item_Link']
     if not self.item['Item_Link']:
       self.link_item.role = 'shopping-item-no-link'
-    self.lbl_price.text = f"${self.item['Price']:.2f}"
+    price = self.item['Price']
+    conflict = self.item.get('Purchase_Conflict')
+    self.lbl_price.text = ('Check price or supplier' if conflict else
+                           'Price missing' if price is None else f"${price:.2f}")
+    self.check_ordered.enabled = not conflict
+    if conflict:
+      self.add_purchase_link.visible = False
     self.lbl_qty.text = str(qty_to_buy)
     self.check_ordered.checked = self.item['Ordered']
     self.update_row_status()

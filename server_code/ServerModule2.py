@@ -6,6 +6,7 @@ import anvil.tables.query as q
 import io
 import json
 from hmac import compare_digest
+from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
 import re
 from collections import Counter
@@ -117,14 +118,50 @@ def get_complete_location_display(location_code, location_name):
   return "Unknown"
 
 
+def resolve_import_location(code, name):
+  combined = name and re.search(r'[/&+]', name) and (
+      ('EHS' in name.upper() and 'PELC' in name.upper())
+      or (re.search(r'\b12\b', name) and re.search(r'\b14\b', name))
+  )
+  if combined:
+    raise ValueError("Combined Pendleton sites need separate amounts.")
+  aliases = {'ehs': 'PEHS', 'pehs': 'PEHS', 'pelc': 'PELC'}
+  name = normalize_location_name(aliases.get((name or '').casefold(), name))
+  if code is not None:
+    mapped = normalize_location_name(LOCATION_MAP.get(code))
+    if mapped is None:
+      raise ValueError(f"Unknown location code {code}.")
+    if name and name.casefold() != mapped.casefold():
+      raise ValueError(f"Location code {code} and name {name!r} disagree.")
+    return code, mapped
+  if name:
+    pendleton = {'PEHS': 12, 'PELC': 14}
+    candidates = [k for k, v in LOCATION_MAP.items()
+                  if normalize_location_name(v).casefold() == name.casefold()]
+    code = pendleton.get(name, candidates[0] if len(candidates) == 1 else None)
+  return code, name
+
+
 # --- 1. HELPERS ---
-def clean_num(val):
-  """UNCHANGED - Your original code works perfectly"""
-  if val is None or val == "" or str(val).strip() == "0": return 0
-  if isinstance(val, (int, float)): return val
-  clean_val = str(val).replace('$', '').replace(',', '').strip()
-  match = re.search(r'(\d+(\.\d+)?)', clean_val)
-  return float(match.group(1)) if match else 0
+def clean_num(value):
+  if value is None or (isinstance(value, str) and not value.strip()):
+    return 0
+  text = str(value).strip()
+  if text.startswith('(') and text.endswith(')'):
+    text = '-' + text[1:-1].strip()
+  if not re.fullmatch(r'[+-]?\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?', text):
+    raise ValueError(f"Invalid numeric value: {value!r}")
+  return Decimal(text.replace('$', '').replace(',', ''))
+
+
+def import_stock_quantity(value):
+  if value is None or (isinstance(value, str) and not value.strip()):
+    raise ValueError("A stock quantity is required. Enter 0 for zero.")
+  number = clean_num(value)
+  if number < 0 or number != int(number):
+    raise ValueError("Stock quantities must be nonnegative whole numbers.")
+  return int(number)
+
 
 def get_latest_sheet(sheet_list, keyword):
   """UNCHANGED - Your original code works perfectly"""
@@ -135,7 +172,10 @@ def get_latest_sheet(sheet_list, keyword):
       match = pattern.search(s)
       if match:
         m, d, y = match.groups()
-        dt = datetime(2000 + int(y), int(m), int(d))
+        try:
+          dt = datetime(2000 + int(y), int(m), int(d))
+        except ValueError:
+          continue
         dated_sheets.append((dt, s))
   if dated_sheets:
     dated_sheets.sort(key=lambda x: x[0], reverse=True)
@@ -240,12 +280,15 @@ def get_inventory_fast(category="All", search_query=None, subcategory=None, limi
   } for row in rows]
 
 @anvil.server.callable
-def save_inventory_item(item_id, name, category, subcategory, on_hand, minimum):
+@tables.in_transaction
+def save_inventory_item(item_id, name, category, subcategory, on_hand, minimum, expected=None):
   require_staff()
   if category not in ('Office', 'Center'):
     raise ValueError("Select Office or Center.")
-  if any(type(quantity) is not int or quantity < 0 for quantity in (on_hand, minimum)):
+  if any(type(quantity) not in (int, float) or not 0 <= quantity or quantity % 1
+         for quantity in (on_hand, minimum)):
     raise ValueError("Stock quantities must be non-negative whole numbers.")
+  on_hand, minimum = int(on_hand), int(minimum)
   fields = dict(Category=category, Subcategory=subcategory, On_Hand=on_hand,
                 Minimum_Amt=minimum, To_Order=max(0, minimum - on_hand))
   if item_id is None:
@@ -253,7 +296,11 @@ def save_inventory_item(item_id, name, category, subcategory, on_hand, minimum):
       raise ValueError("Enter an item name.")
     app_tables.inventory.add_row(Item=name.strip(), **fields)
   else:
-    inventory_item(item_id).update(**fields)
+    row = inventory_item(item_id)
+    current = [row[key] for key in ("On_Hand", "Minimum_Amt", "Category", "Subcategory")]
+    if expected is not None and current != expected:
+      raise ValueError("Inventory changed. Refresh before saving.")
+    row.update(**fields)
 
 
 def inventory_item(item_id):
@@ -310,7 +357,7 @@ def clear_inventory():
 def get_inventory_view(category="All", search_query=None):
   require_staff()
   return {
-    'items': get_inventory_fast(category, search_query),
+    'items': get_inventory_fast(category, search_query, limit=None),
     'subcategories': get_subcategories(category),
   }
 
@@ -384,6 +431,36 @@ def get_spending_summary():
   print(f"Returning {len(results)} results")
   return results
 
+def repeated_spending_signature(row, amount):
+  fields = ('location_name', 'date_requested', 'date_filled', 'employee',
+            'Location_Code', 'GL_Amt', 'PO_Amt', 'Other_Amt')
+  return (amount, *(row[field] for field in fields))
+
+
+@anvil.server.callable
+def export_2025_repeat_review():
+  require_admin()
+  import csv
+
+  output = io.StringIO()
+  writer = csv.writer(output)
+  writer.writerow(['Excluded row ID', 'Matching row ID', 'Location code', 'Amount',
+                   'Reason'])
+  seen = {}
+  for row in app_tables.inventory_summary_total.search():
+    amount = int(round(Decimal(str(row['total_amt'] or 0)) * 100))
+    if not amount:
+      continue
+    signature = repeated_spending_signature(row, amount)
+    row_id = row.get_id()
+    if signature in seen:
+      writer.writerow([row_id, seen[signature], row['Location_Code'], f"{Decimal(amount) / 100:.2f}",
+                       'Same amount, site, dates, employee and breakdown'])
+    else:
+      seen[signature] = row_id
+  return anvil.BlobMedia('text/csv', output.getvalue().encode('utf-8'), name='2025-repeat-review.csv')
+
+
 def reconcile_2025_spending():
   """Compare the 2025 summary with the legacy total export at currency precision."""
   annual_rows = list(app_tables.summary_2025.search())
@@ -408,20 +485,20 @@ def reconcile_2025_spending():
       return [], "2025 Summary contains an incomplete or inconsistent spending row."
     if amount:
       primary[name] += amount
-      primary_amounts[amount] += 1
+      primary_amounts[name, amount] += 1
     breakdown.append((name, *(value / 100 for value in amounts)))
 
   compared = Counter()
   compared_amounts = Counter()
   seen = set()
-  fields = ('location_name', 'date_requested', 'date_filled', 'employee',
-            'Location_Code', 'GL_Amt', 'PO_Amt', 'Other_Amt')
+  repeated = 0
   for row in total_rows:
     amount = cents(row['total_amt'])
     if not amount:
       continue
-    key = (amount, *(row[field] for field in fields))
+    key = repeated_spending_signature(row, amount)
     if key in seen:
+      repeated += 1
       continue
     seen.add(key)
     # These spellings are reconciled against the 2025 export only.
@@ -434,7 +511,7 @@ def reconcile_2025_spending():
     elif name in ('HCSR', 'HCSR1'):
       name = 'HCSR Lil Pups'
     compared[location(name)] += amount
-    compared_amounts[amount] += 1
+    compared_amounts[location(name), amount] += 1
 
   annual_total = sum(primary.values())
   compared_total = sum(compared.values())
@@ -444,11 +521,15 @@ def reconcile_2025_spending():
       f"Sources disagree. 2025 Summary: ${annual_total / 100:,.2f}<br>"
       f"Total Inventory Summary after removing repeated rows: ${compared_total / 100:,.2f}<br>"
       f"Difference: ${abs(annual_total - compared_total) / 100:,.2f}. "
-      f"Locations with different totals: {different_locations}."
+      f"Locations with different totals: {different_locations}. "
+      f"Unmatched location/amount entries: {sum((primary_amounts - compared_amounts).values())} in 2025 Summary; "
+      f"{sum((compared_amounts - primary_amounts).values())} in the legacy export."
     )
   if not primary_amounts:
     return [], "No spending data loaded for 2025."
-  return breakdown, f"2025 spending verified across both summaries: ${annual_total / 100:,.2f}"
+  return breakdown, (f"2025 totals agree by location and amount: ${annual_total / 100:,.2f}.<br>"
+                     f"{repeated} repeated rows excluded by matching amount, site, dates, employee and breakdown. <br>"
+                     "GL, PO and Other shown from the 2025 Summary.")
 
 
 @anvil.server.callable
@@ -675,8 +756,70 @@ def get_spending_chart_figure(table_name='summary_2025'):
   return figure
 
 # --- 3. THE "DEEP SCAN" EXCEL IMPORT ---
+def import_item_key(name):
+  return ' '.join(name.split()).casefold()
+
+
+@tables.in_transaction
+def plan_inventory_import(staged, confirmation):
+  changes = []
+  preview = {}
+  for table_name, rows in staged.items():
+    table = getattr(app_tables, table_name)
+    existing = list(table.search())
+    operations = []
+    if 'summary' in table_name:
+      if existing:
+        fields = tuple(rows[0])
+        old = Counter(tuple(row[k] for k in fields) for row in existing)
+        new = Counter(tuple(row[k] for k in fields) for row in rows)
+        if old != new:
+          raise ValueError(f"{table_name} already has a different summary. Existing records were preserved.")
+      else:
+        operations = [(None, values, {}) for values in rows]
+    else:
+      key = lambda row: (row['Category'] if table_name == 'inventory' else None,
+                         import_item_key(row['Item']))
+      index = {}
+      for row in existing:
+        index.setdefault(key(row), []).append(row)
+      seen = set()
+      for values in rows:
+        item_key = key(values)
+        matches = index.get(item_key, [])
+        if item_key in seen or len(matches) > 1:
+          raise ValueError(f"{table_name}: ambiguous duplicate item {values['Item']!r}.")
+        seen.add(item_key)
+        if not matches:
+          operations.append((None, values, {}))
+          continue
+        row = matches[0]
+        before = {field: row[field] for field in values if field not in ('Item', 'Ordered')}
+        updates = {field: values[field] for field, value in before.items()
+                   if values[field] != value and values[field] is not None}
+        if updates:
+          operations.append((row, updates, before))
+    preview[table_name] = {
+      'add': sum(row is None for row, _, _ in operations),
+      'update': sum(row is not None for row, _, _ in operations),
+    }
+    changes.extend((table_name, row, values, before) for row, values, before in operations)
+  payload = [(name, row.get_id() if row is not None else None, values, before)
+             for name, row, values, before in changes]
+  token = sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+  if confirmation is not None:
+    if confirmation != token:
+      raise ValueError("Records changed after the preview. Preview the import again.")
+    for name, row, values, _ in changes:
+      if row is None:
+        getattr(app_tables, name).add_row(**values)
+      else:
+        row.update(**values)
+  return preview, token
+
+
 @anvil.server.callable
-def process_excel_import(file, import_mode='full'):
+def process_excel_import(file, import_mode='full', confirmation=None):
   """
   IMPROVED: Added chunked import support to prevent timeouts
   
@@ -692,6 +835,8 @@ def process_excel_import(file, import_mode='full'):
   """
 
   require_admin()
+  if import_mode not in ('full', 'quick', 'calcs', 'summaries', 'main_summary'):
+    raise ValueError("Select a valid import mode.")
   import numpy as np
   import openpyxl
   import pandas as pd
@@ -788,22 +933,25 @@ def process_excel_import(file, import_mode='full'):
     else:  # 'full'
       print(f"\n🔄 IMPORT MODE: full - Processing ALL {len(target_assignments)} sheets")
 
-    # UNCHANGED: Delete all rows before import (this is correct)
-    for tbl in ["inventory", "summary_2025", "office_calcs", "center_calcs", 
-                "inventory_summary_total", "inventory_summary_office", 
-                "inventory_summary_internal", "inventory_summary_center"]:
-      if any(t == tbl for s, t in target_assignments):
-        getattr(app_tables, tbl).delete_all_rows()
-        print(f"Cleared table: {tbl}")
-
-    # IMPROVED: Wrapped each sheet in try/except to handle partial failures
+    if not target_assignments:
+      raise ValueError("No recognized sheets match the selected import mode.")
+    staged = {}
     for excel_sheet, table_name in target_assignments:
+      row_number = None
       try:
         print(f"\n=== Processing sheet: {excel_sheet} ===")
         ws = wb[excel_sheet]
 
         raw_df = xl.parse(excel_sheet, header=None)
         header_row_idx = find_header_row(raw_df)
+        if 'summary' in table_name:
+          for i, candidate in raw_df.iterrows():
+            headers = {str(value).strip().lower().replace("_", " ") for value in candidate.values}
+            if headers & {"total amt", "total cost", "total", "amount", "amt"} and headers & {"location", "location name", "location code", "location #", "loc code", "center", "site", "facility"}:
+              header_row_idx = i
+              break
+          else:
+            raise ValueError("Missing summary headers for location and total.")
         print(f"Found header at row {header_row_idx}")
 
         df = xl.parse(excel_sheet, skiprows=header_row_idx).replace({np.nan: None})
@@ -819,11 +967,18 @@ def process_excel_import(file, import_mode='full'):
           print("No URL column header found - will search all columns")
 
         item_col_name = find_column_by_keywords(df.columns, 'item', 'product', 'name', 'description')
-        price_col_name = find_column_by_keywords(df.columns, 'amount', 'price', 'cost', 'each')
+        price_headers = {str(column).casefold(): column for column in df.columns}
+        price_col_name = next((price_headers[name] for name in
+                               ('amount/each', 'unit price', 'price', 'unit cost', 'cost', 'each', 'amount')
+                               if name in price_headers), None)
 
         current_subcategory = None
 
+        if table_name == "inventory" and not {"On Hand", "Minimum Amt"} <= set(df.columns):
+          raise ValueError("Missing On Hand or Minimum Amt column.")
+        sheet_rows = []
         for idx, row in df.iterrows():
+          row_number = header_row_idx + idx + 2
           raw = dict(row)
 
           item_name = None
@@ -835,7 +990,7 @@ def process_excel_import(file, import_mode='full'):
                 item_name = str(raw[col]).strip()
                 break
 
-          if not item_name or item_name in ["None", "Item", "nan"]:
+          if "summary" not in table_name and (not item_name or item_name in ["None", "Item", "nan"]):
             continue
 
           # Only detect subcategories in calcs/inventory sheets, NOT summary sheets
@@ -852,127 +1007,128 @@ def process_excel_import(file, import_mode='full'):
 
           # --- UNCHANGED: Your comprehensive URL extraction (works perfectly) ---
           excel_row_num = idx + header_row_idx + 2
-          extracted_url = None
+          if "summary" not in table_name:
+            extracted_url = None
 
-          # PRIORITY 1: Scan columns E through L (5-12) for URLs
-          for col_num in range(5, 13):
-            try:
-              cell = ws.cell(row=excel_row_num, column=col_num)
-
-              if cell.hyperlink and cell.hyperlink.target:
-                extracted_url = cell.hyperlink.target
-                break
-
-              cell_val = str(cell.value) if cell.value else ""
-              if "=HYPERLINK" in cell_val.upper():
-                match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
-                if match:
-                  extracted_url = match.group(1)
-                  break
-
-              if cell_val and 'http' in cell_val.lower():
-                cell_url = extract_url_from_text(cell_val)
-                if cell_url:
-                  extracted_url = cell_url
-                  break
-            except:
-              continue
-
-          # PRIORITY 2: If we found a URL column header, check that specific column
-          if not extracted_url and url_col_name and url_col_index:
-            if url_col_name in raw and raw[url_col_name]:
-              url_from_col = extract_url_from_text(str(raw[url_col_name]))
-              if url_from_col:
-                extracted_url = url_from_col
-
-            if not extracted_url:
+            # PRIORITY 1: Scan columns E through L (5-12) for URLs
+            for col_num in range(5, 13):
               try:
-                cell = ws.cell(row=excel_row_num, column=url_col_index)
+                cell = ws.cell(row=excel_row_num, column=col_num)
 
                 if cell.hyperlink and cell.hyperlink.target:
                   extracted_url = cell.hyperlink.target
+                  break
 
-                elif cell.value:
-                  cell_val = str(cell.value)
+                cell_val = str(cell.value) if cell.value else ""
+                if "=HYPERLINK" in cell_val.upper():
+                  match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
+                  if match:
+                    extracted_url = match.group(1)
+                    break
+
+                if cell_val and 'http' in cell_val.lower():
+                  cell_url = extract_url_from_text(cell_val)
+                  if cell_url:
+                    extracted_url = cell_url
+                    break
+              except:
+                continue
+
+            # PRIORITY 2: If we found a URL column header, check that specific column
+            if not extracted_url and url_col_name and url_col_index:
+              if url_col_name in raw and raw[url_col_name]:
+                url_from_col = extract_url_from_text(str(raw[url_col_name]))
+                if url_from_col:
+                  extracted_url = url_from_col
+
+              if not extracted_url:
+                try:
+                  cell = ws.cell(row=excel_row_num, column=url_col_index)
+
+                  if cell.hyperlink and cell.hyperlink.target:
+                    extracted_url = cell.hyperlink.target
+
+                  elif cell.value:
+                    cell_val = str(cell.value)
+                    if "=HYPERLINK" in cell_val.upper():
+                      match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
+                      if match:
+                        extracted_url = match.group(1)
+                except:
+                  pass
+
+            # PRIORITY 3: Check if URL is embedded in item name
+            if not extracted_url:
+              url_from_text = extract_url_from_text(item_name)
+              if url_from_text:
+                extracted_url = url_from_text
+                if ' -> ' in item_name:
+                  item_name = item_name.split(' -> ')[0].strip()
+                pass
+
+            # PRIORITY 4: Scan columns F and G specifically
+            if not extracted_url:
+              for col_num in [6, 7]:
+                try:
+                  cell = ws.cell(row=excel_row_num, column=col_num)
+
+                  if cell.hyperlink and cell.hyperlink.target:
+                    extracted_url = cell.hyperlink.target
+                    break
+
+                  cell_val = str(cell.value) if cell.value else ""
                   if "=HYPERLINK" in cell_val.upper():
                     match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
                     if match:
                       extracted_url = match.group(1)
-              except:
-                pass
+                      break
 
-          # PRIORITY 3: Check if URL is embedded in item name
-          if not extracted_url:
-            url_from_text = extract_url_from_text(item_name)
-            if url_from_text:
-              extracted_url = url_from_text
-              if ' -> ' in item_name:
-                item_name = item_name.split(' -> ')[0].strip()
-              pass
+                  if cell_val and 'http' in cell_val.lower():
+                    cell_url = extract_url_from_text(cell_val)
+                    if cell_url:
+                      extracted_url = cell_url
+                      break
+                except:
+                  continue
 
-          # PRIORITY 4: Scan columns F and G specifically
-          if not extracted_url:
-            for col_num in [6, 7]:
-              try:
-                cell = ws.cell(row=excel_row_num, column=col_num)
+            # PRIORITY 5: Last resort - scan all remaining columns
+            if not extracted_url:
+              max_col = ws.max_column if ws.max_column else 20
+              for col_num in range(1, min(max_col + 1, 50)):
+                if 5 <= col_num <= 12:
+                  continue
+                try:
+                  cell = ws.cell(row=excel_row_num, column=col_num)
 
-                if cell.hyperlink and cell.hyperlink.target:
-                  extracted_url = cell.hyperlink.target
-                  break
-
-                cell_val = str(cell.value) if cell.value else ""
-                if "=HYPERLINK" in cell_val.upper():
-                  match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
-                  if match:
-                    extracted_url = match.group(1)
+                  if cell.hyperlink and cell.hyperlink.target:
+                    extracted_url = cell.hyperlink.target
                     break
 
-                if cell_val and 'http' in cell_val.lower():
-                  cell_url = extract_url_from_text(cell_val)
-                  if cell_url:
-                    extracted_url = cell_url
-                    break
-              except:
-                continue
+                  cell_val = str(cell.value) if cell.value else ""
+                  if "=HYPERLINK" in cell_val.upper():
+                    match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
+                    if match:
+                      extracted_url = match.group(1)
+                      break
 
-          # PRIORITY 5: Last resort - scan all remaining columns
-          if not extracted_url:
-            max_col = ws.max_column if ws.max_column else 20
-            for col_num in range(1, min(max_col + 1, 50)):
-              if 5 <= col_num <= 12:
-                continue
-              try:
-                cell = ws.cell(row=excel_row_num, column=col_num)
+                  if cell_val and 'http' in cell_val.lower():
+                    cell_url = extract_url_from_text(cell_val)
+                    if cell_url:
+                      extracted_url = cell_url
+                      break
+                except:
+                  continue
 
-                if cell.hyperlink and cell.hyperlink.target:
-                  extracted_url = cell.hyperlink.target
-                  break
-
-                cell_val = str(cell.value) if cell.value else ""
-                if "=HYPERLINK" in cell_val.upper():
-                  match = re.search(r'["\'](http[s]?://.*?)["\']', cell_val)
-                  if match:
-                    extracted_url = match.group(1)
-                    break
-
-                if cell_val and 'http' in cell_val.lower():
-                  cell_url = extract_url_from_text(cell_val)
-                  if cell_url:
-                    extracted_url = cell_url
-                    break
-              except:
-                continue
-
-          # Clean up item name
-          if item_name.startswith('[') and ']' in item_name:
-            item_name = item_name[item_name.index(']')+1:].strip()
+            # Clean up item name
+            if item_name.startswith('[') and ']' in item_name:
+              item_name = item_name[item_name.index(']')+1:].strip()
 
 
           # Save to appropriate table
           if table_name == "inventory":
             cat = "Office" if "office" in excel_sheet.lower() else "Center"
-            on_hand = int(clean_num(raw.get('On Hand', 0)))
-            min_amt = int(clean_num(raw.get('Minimum Amt', 0)))
+            on_hand = import_stock_quantity(raw.get('On Hand'))
+            min_amt = import_stock_quantity(raw.get('Minimum Amt'))
 
             # ADDED: Warning for unusual minimum amounts
             if min_amt > 1000:
@@ -980,42 +1136,36 @@ def process_excel_import(file, import_mode='full'):
             elif min_amt == 0:
               import_stats['warnings'].append(f"{item_name}: Minimum is 0")
 
-            app_tables.inventory.add_row(
+            sheet_rows.append(dict(
               Item=item_name, 
               Category=cat,
               Subcategory=current_subcategory,
               On_Hand=on_hand, 
-              Minimum_Amt=min_amt
-            )
-            import_stats['inventory'] += 1
-
-            if on_hand >= min_amt:
-              calcs_table = app_tables.office_calcs if cat == "Office" else app_tables.center_calcs
-              matching_items = calcs_table.search(Item=item_name)
-              for existing_item in matching_items:
-                existing_item.update(Ordered=False, Date_Ordered=None, PO_Number=None)
+              Minimum_Amt=min_amt,
+              To_Order=max(0, min_amt - on_hand),
+            ))
 
           elif "calcs" in table_name:
-            price = 0
-            if price_col_name and price_col_name in raw:
+            price = None
+            if price_col_name and raw.get(price_col_name) is not None:
               price = clean_num(raw[price_col_name])
             else:
               for price_col in ['Amount/each', 'Amount', 'Price', 'Cost', 'Unit Price', 'Each']:
-                if price_col in raw:
+                if raw.get(price_col) is not None:
                   price = clean_num(raw[price_col])
-                  if price > 0:
-                    break
+                  break
 
             # ADDED: Warning for missing data
             if not extracted_url:
               import_stats['warnings'].append(f"{item_name}: No URL found")
-            if price == 0:
+            if price is not None and price < 0:
+              raise ValueError("Unit price must be nonnegative.")
+            if price is None:
               import_stats['warnings'].append(f"{item_name}: No price found")
 
-            getattr(app_tables, table_name).add_row(
-              Item=item_name, Item_Link=extracted_url, Price=price, Ordered=False
-            )
-            import_stats[table_name] += 1
+            sheet_rows.append(dict(
+              Item=item_name, Item_Link=extracted_url, Price=float(price) if price is not None else None, Ordered=False
+            ))
 
           elif "summary" in table_name:
             # Handle all summary tables
@@ -1031,20 +1181,9 @@ def process_excel_import(file, import_mode='full'):
               if loc_code_col in raw and pd.notna(raw[loc_code_col]):
                 raw_value = raw[loc_code_col]
                 
-                # Try to convert to integer
-                try:
-                  if isinstance(raw_value, (int, float)):
-                    location_code = int(raw_value)  # Store as actual number
-                  elif isinstance(raw_value, str):
-                    # Try to parse string as number
-                    location_code = int(float(raw_value.strip()))
-                  
-                  if location_code:
-                    break
-                except (ValueError, TypeError):
-                  # If it's not a number (like "NELC"), skip it - it's probably the location name
-                  continue
-            
+                location_code = import_stock_quantity(raw_value)
+                break
+
             # Extract Location Name
             for loc_col in ['Location Name', 'Location', 'Center', 'Site', 'Facility']:
               if loc_col in raw and pd.notna(raw[loc_col]):
@@ -1055,7 +1194,6 @@ def process_excel_import(file, import_mode='full'):
                   break
             
             # Use the complete location display function
-            location = get_complete_location_display(location_code, location)
             
             # Extract GL Amount (Column H)
             for gl_col in ['GL Amt', 'GL_Amt', 'GL Amount', 'General Ledger', 'GL', 'G/L']:
@@ -1096,63 +1234,33 @@ def process_excel_import(file, import_mode='full'):
             if is_empty_row:
               continue  # Skip this row entirely
             
-            # Insert row
-            if location or location_code:
-              # All summary tables get full breakdown
-              if table_name in ["summary_2025", "inventory_summary_office", 
-                                "inventory_summary_center", "inventory_summary_internal"]:
-                
-                table = getattr(app_tables, table_name)
-                
-                # Build row data based on available columns
-                # Check first row to see which column names exist
-                sample_row = list(table.search())
-                has_Location = 'Location' in (sample_row[0].keys() if sample_row else [])
-                has_Total_Cost = 'Total_Cost' in (sample_row[0].keys() if sample_row else [])
-                
-                # Build kwargs dynamically
-                kwargs = {
-                  'Location_Code': location_code,
-                  'GL_Amt': gl_amt,
-                  'PO_Amt': po_amt,
-                  'Other_Amt': other_amt,
-                }
-                
-                # Add location with correct column name
-                if has_Location or table_name == "summary_2025":
-                  kwargs['Location'] = location or "Unknown"
-                else:
-                  kwargs['location_name'] = location or "Unknown"
-                
-                # Add total with correct column name
-                if has_Total_Cost or table_name == "summary_2025":
-                  kwargs['Total_Cost'] = total_cost
-                else:
-                  kwargs['total_amt'] = total_cost
-                
-                table.add_row(**kwargs)
-                
-                import_stats[table_name] += 1
-                
-                # Print progress less frequently (every 20 rows) to speed up import
-                if import_stats[table_name] % 20 == 0:
-                  print(f"  ✓ Processed {import_stats[table_name]} {table_name} entries...")
-              else:
-                # Any other future summary tables - simpler format
-                getattr(app_tables, table_name).add_row(
-                  Location=location,
-                  Total_Cost=total_cost
-                )
-                import_stats[table_name] += 1
+            location_code, location = resolve_import_location(location_code, location)
+            if not location:
+              raise ValueError("A spending row is missing its location.")
+            values = dict(Location_Code=location_code, GL_Amt=float(gl_amt),
+                          PO_Amt=float(po_amt), Other_Amt=float(other_amt))
+            if table_name == 'summary_2025':
+              values.update(Location=location, Total_Cost=float(total_cost))
+              for field in ('Date', 'Description'):
+                values[field] = str(raw[field]) if raw.get(field) is not None else None
+              if sum(round(Decimal(amount) * 100) for amount in (gl_amt, po_amt, other_amt)) != round(Decimal(total_cost) * 100):
+                raise ValueError("GL, PO and Other do not add up to the total.")
+            else:
+              values.update(location_name=location, total_amt=float(total_cost))
+              for field in ('date_requested', 'date_filled', 'employee'):
+                value = raw.get(field)
+                values[field] = (str(value) if field == 'employee' else pd.to_datetime(value, errors='raise').date()) if value is not None else None
+            sheet_rows.append(values)
 
-      except Exception as sheet_error:
-        # ADDED: Per-sheet error handling
-        error_msg = f"Error processing sheet '{excel_sheet}': {str(sheet_error)}"
-        print(error_msg)
-        import traceback
-        traceback.print_exc()
-        import_stats['errors'].append(error_msg)
-        continue  # Continue with next sheet
+        if not sheet_rows:
+          raise ValueError("The sheet contains no recognized records.")
+        staged.setdefault(table_name, []).extend(sheet_rows)
+        import_stats[table_name] += len(sheet_rows)
+      except Exception as error:
+        where = f"{excel_sheet}, row {row_number}" if row_number else excel_sheet
+        raise ValueError(f"{where}: {error}") from error
+
+    preview, token = plan_inventory_import(staged, confirmation)
 
     # Skip the slow inventory restocking check during import - can be done separately
     # This was taking too long and causing timeouts
@@ -1189,9 +1297,11 @@ def process_excel_import(file, import_mode='full'):
     return {
       'success': True,
       'import_mode': import_mode,
-      'sheets_processed': [s for s, t in target_assignments],
+      'sheets_processed': [sheet for sheet, _ in target_assignments],
       'stats': import_stats,
-      'total_items': total_items
+      'total_items': total_items,
+      'changes': preview,
+      'confirmation': token,
     }
 
   except Exception as e:
@@ -1226,6 +1336,13 @@ def shopping_ordering_source(item_link):
   return host.removeprefix('www.'), url
 
 
+def purchasing_index(table):
+  index = {}
+  for row in table.search():
+    index.setdefault(import_item_key(row['Item']), []).append(row)
+  return index
+
+
 @anvil.server.callable
 def get_shopping_list():
   """
@@ -1234,24 +1351,35 @@ def get_shopping_list():
   """
   require_admin()
   # Load everything ONCE
-  off_m = {r['Item']: r for r in app_tables.office_calcs.search()}
-  cen_m = {r['Item']: r for r in app_tables.center_calcs.search()}
+  off_m = purchasing_index(app_tables.office_calcs)
+  cen_m = purchasing_index(app_tables.center_calcs)
 
   print(f"Office calcs items: {len(off_m)}")
   print(f"Center calcs items: {len(cen_m)}")
+
+  open_po = {}
+  for line in app_tables.purchase_order_lines.search(canceled=False):
+    if line['received_quantity'] < line['ordered_quantity']:
+      key = (line['category'], import_item_key(line['item_name']))
+      open_po.setdefault(key, line['po_number'])
 
   items = []
   for inv in app_tables.inventory.search():
     item_nm = inv['Item']
     cat = inv.get('Category') or 'Office'
     master = off_m if cat == "Office" else cen_m
-    info = master.get(item_nm, {})
+    key = import_item_key(item_nm)
+    matches = master.get(key, [])
+    offers = {(row['Price'], row['Item_Link']) for row in matches}
+    conflict = len(offers) > 1
+    info = matches[0] if matches and not conflict else {}
+    pending_po = open_po.get((cat, key))
     oh, ma = (inv.get('On_Hand') or 0), (inv.get('Minimum_Amt') or 0)
 
     if oh < ma:
-      price = (info.get('Price') or 0) if info else 0
+      price = info.get('Price') if info else None
       supplier, item_link = shopping_ordering_source(info.get('Item_Link') if info else None)
-      ordered = bool(info.get('Ordered')) if info else False
+      ordered = bool(pending_po or (info and info.get('Ordered')))
 
 
       items.append({
@@ -1263,9 +1391,10 @@ def get_shopping_list():
         'Supplier': supplier,
         'Inventory_ID': inv.get_id(),
         'Price': price,
+        'Purchase_Conflict': conflict,
         'Item_Link': item_link, 
         'Ordered': ordered,
-        'PO_Number': info.get('PO_Number') if ordered else None
+        'PO_Number': pending_po or (info.get('PO_Number') if ordered else None)
       })
 
   print(f"Total shopping list items: {len(items)}")
@@ -1288,7 +1417,9 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
   table = app_tables.office_calcs if category == "Office" else app_tables.center_calcs
 
   # Use .search() to handle potential duplicates
-  matching_rows = list(table.search(Item=str(item_name).strip()))
+  matching_rows = purchasing_index(table).get(import_item_key(str(item_name)), [])
+  if len({(row['Price'], row['Item_Link']) for row in matching_rows}) > 1:
+    raise ValueError("Check conflicting prices or suppliers before ordering.")
 
   if not matching_rows:
     print(f"Warning: Item '{item_name}' not found in {category} calcs table")
@@ -1305,7 +1436,10 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
       po_number=po_number, item_name=item_name, category=category, canceled=False
     )
     if existing is None:
-      if any(row['Ordered'] for row in matching_rows):
+      open_lines = app_tables.purchase_order_lines.search(canceled=False, category=category)
+      if any(import_item_key(line['item_name']) == import_item_key(item_name)
+             and line['received_quantity'] < line['ordered_quantity'] for line in open_lines) or any(
+                 row['Ordered'] for row in matching_rows):
         raise ValueError("This item is already marked ordered. Refresh the shopping list.")
       app_tables.purchase_order_lines.add_row(
         po_number=po_number, item_name=item_name, category=category, inventory_item=inventory,
@@ -1314,14 +1448,15 @@ def check_ordered(item_name, category, status, po_number=None, ordered_quantity=
     elif existing['ordered_quantity'] != quantity or existing['inventory_item'] != inventory:
       raise ValueError("This item already has a different quantity or stock row on that PO.")
   elif not status:
-    for previous_po in {row['PO_Number'] for row in matching_rows if row['Ordered'] and row['PO_Number']}:
-      line = app_tables.purchase_order_lines.get(
-        po_number=previous_po, item_name=item_name, category=category, canceled=False
-      )
-      if line is not None:
-        if line['received_quantity']:
-          raise ValueError("This item already has a receipt and cannot be unchecked.")
-        line['canceled'] = True
+    lines = [line for line in app_tables.purchase_order_lines.search(canceled=False, category=category)
+             if import_item_key(line['item_name']) == import_item_key(item_name)]
+    active = [line for line in lines if line['received_quantity'] < line['ordered_quantity']]
+    if len(active) > 1:
+      raise ValueError("This item has multiple open POs. Review them in Receiving.")
+    if (active and active[0]['received_quantity']) or (not active and lines):
+      raise ValueError("This item already has a receipt and cannot be unchecked.")
+    if active:
+      active[0]['canceled'] = True
 
   # Update all matching rows (handles duplicates if they exist)
   for row in matching_rows:
@@ -1589,9 +1724,21 @@ def get_ordered_history():
   """UNCHANGED - Your original code works perfectly"""
   require_admin()
   history = []
+  saved = {}
+  for line in app_tables.purchase_order_lines.search(canceled=False):
+    key = (line['category'], import_item_key(line['item_name']), line['po_number'])
+    record = {'Item': line['item_name'], 'Source': line['category'],
+              'Date': line['ordered_at'].date() if line['ordered_at'] else None,
+              'PO_Number': line['po_number'], 'Link': None}
+    saved[key] = record
+    history.append(record)
   for table in [app_tables.office_calcs, app_tables.center_calcs]:
     source = "Office" if table == app_tables.office_calcs else "Center"
     for r in table.search(Ordered=True):
+      key = (source, import_item_key(r['Item']), r['PO_Number'])
+      if key in saved:
+        saved[key]['Link'] = shopping_ordering_source(r['Item_Link'])[1]
+        continue
       history.append({
         'Item': r['Item'], 
         'Source': source,
@@ -1724,20 +1871,6 @@ def export_order_history_csv(history):
     traceback.print_exc()
     return None
 
-
-@anvil.server.callable
-def clear_order_history():
-  """Clear all order history"""
-  require_admin()
-  reset_count = 0
-
-  for table in [app_tables.office_calcs, app_tables.center_calcs]:
-    for row in table.search(Ordered=True):
-      row.update(Ordered=False, Date_Ordered=None, PO_Number=None)
-      reset_count += 1
-
-  print(f"Cleared {reset_count} order history records")
-  return reset_count
 
 @anvil.server.callable
 def save_machform_order(order_data):

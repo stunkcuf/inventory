@@ -32,11 +32,6 @@ components:
       name: btn_export
       properties: {icon: 'fa:download', role: workspace-button, text: Export CSV}
       type: Button
-    - event_bindings: {}
-      layout_properties: {}
-      name: btn_clear_history
-      properties: {role: workspace-danger, text: Clear history}
-      type: Button
     layout_properties: {grid_position: 'HMHIUY,JONQIP'}
     name: flow_panel_1
     properties: {}
