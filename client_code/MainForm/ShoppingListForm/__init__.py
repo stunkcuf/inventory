@@ -54,7 +54,8 @@ class ShoppingListForm(ShoppingListFormTemplate):
       pending = [item for item in items if not item.get('Ordered')]
       actions = FlowPanel(align='left', role='shopping-list-toolbar')
       actions.add_component(Label(text=f"{supplier} · {len(items)} shown · "
-                                       f"${self.estimated_cost(pending):,.2f} to buy",
+                                       f"${self.estimated_cost(pending):,.2f} to buy"
+                                       + (" (priced items only)" if any(item.get('Price') is None for item in pending) else ""),
                                   role='shopping-supplier-heading'))
       if pending:
         print_button = Button(text="Print to buy", icon="fa:print", role='workspace-button')
@@ -86,9 +87,11 @@ class ShoppingListForm(ShoppingListFormTemplate):
 
   def update_summary(self):
     ordered_count = sum(bool(item.get('Ordered')) for item in self.items)
-    pending_cost = self.estimated_cost(item for item in self.items if not item.get('Ordered'))
+    pending = [item for item in self.items if not item.get('Ordered')]
+    pending_cost = self.estimated_cost(pending)
+    qualifier = " (priced items only)" if any(item.get('Price') is None for item in pending) else ""
     self.label_summary.text = (
-      f"{len(self.items)} items · {ordered_count} ordered · ${pending_cost:,.2f} estimated remaining"
+      f"{len(self.items)} items · {ordered_count} ordered · ${pending_cost:,.2f} estimated remaining{qualifier}"
     )
 
   def print_button_click(self, **event_args):
@@ -135,12 +138,14 @@ class ShoppingListForm(ShoppingListFormTemplate):
         <th>Qty to buy</th><th>Unit price</th><th>Total</th><th>PO number</th></tr></thead><tbody>"""
       for item in items:
         qty = max(0, item['Minimum_Amt'] - item['On_Hand'])
-        price = item.get('Price') or 0
+        price = item.get('Price')
+        price_text = 'Price missing' if price is None else f'${price:.2f}'
+        total_text = '—' if price is None else f'${price * qty:.2f}'
         status = 'Ordered' if item.get('Ordered') else 'To order'
         html += f"""
           <tr><td>{status}</td><td>{escape_print_text(item['Item'])}</td>
           <td>{escape_print_text(item['Category'])}</td><td>{qty}</td>
-          <td>${price:.2f}</td><td>${price * qty:.2f}</td>
+          <td>{price_text}</td><td>{total_text}</td>
           <td>{escape_print_text(item.get('PO_Number') or '')}</td></tr>"""
       html += "</tbody></table>"
 

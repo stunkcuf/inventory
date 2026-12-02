@@ -116,11 +116,29 @@ class AdminForm(AdminFormTemplate):
 
         # Show results
         if result.get('success'):
+          changes = result['changes']
+          summary = "\n".join(
+            f"{name.replace('_', ' ').title()}: {counts['add']} new, {counts['update']} updates"
+            for name, counts in changes.items()
+          )
+          warnings = result['stats']['warnings']
+          if warnings:
+            summary += "\n\nWarnings:\n" + "\n".join(warnings[:8])
+            if len(warnings) > 8:
+              summary += f"\n{len(warnings) - 8} additional warnings."
+          if not any(any(counts.values()) for counts in changes.values()):
+            alert(summary, title="No changes to import")
+            return
+          if not alert(summary + "\n\nExisting rows will be kept.", title="Review import",
+                       buttons=[("Apply changes", True), ("Cancel", False)]):
+            return
+          result = anvil.server.call('process_excel_import', file, mode, result['confirmation'])
+        if result.get('success'):
           stats = result['stats']
           mode_used = result.get('import_mode', 'unknown')
 
           msg = f"✅ Import Complete ({mode_used} mode)!\n\n"
-          msg += f"📊 Imported {result['total_items']} total items:\n\n"
+          msg += f"📊 Validated {result['total_items']} source rows:\n\n"
 
           if stats['office_calcs'] > 0:
             msg += f"  • Office Calcs: {stats['office_calcs']}\n"

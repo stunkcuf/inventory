@@ -152,17 +152,6 @@ class OrderHistoryForm(OrderHistoryFormTemplate):
       print(f"Export error: {e}")
       Notification(f"Export error: {str(e)}", style="danger").show()
 
-  @handle("btn_clear_history", "click")
-  def btn_clear_history_click(self, **event_args):
-    """Clear all order history (reset Ordered flags)"""
-    if confirm("Clear ALL order history? This will mark all items as not ordered."):
-      try:
-        count = anvil.server.call('clear_order_history')
-        Notification(f"Cleared {count} order records", style="success").show()
-        self.refresh_history()
-      except Exception as e:
-        Notification(f"Error: {str(e)}", style="danger").show()
-
   def link_shopping_list_click(self, **event_args):
     """Navigate to shopping list"""
     get_open_form().link_shopping_list_click()

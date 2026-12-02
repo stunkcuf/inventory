@@ -25,7 +25,7 @@ class InventoryForm(InventoryFormTemplate):
       else:
         items = anvil.server.call(
           'get_inventory_fast', category, search,
-          self.drop_down_subcategory.selected_value, limit=100
+          self.drop_down_subcategory.selected_value, limit=None
         )
       self.repeating_panel_1.items = items
     except Exception as e:
@@ -50,7 +50,7 @@ class InventoryForm(InventoryFormTemplate):
       layout.add_component(comp)
     if alert(content=layout, title="Add New Product", buttons=[("Save", True), ("Cancel", False)], large=True):
       if n_box.text:
-        oh, ma = int(oh_box.text or 0), int(ma_box.text or 0)
+        oh, ma = oh_box.text, ma_box.text
         try:
           anvil.server.call('save_inventory_item', None, n_box.text, cat_dd.selected_value,
                             subcat_box.text or None, oh, ma)
@@ -61,7 +61,7 @@ class InventoryForm(InventoryFormTemplate):
 
   def button_update_stock_click(self, **event_args):
     all_items = anvil.server.call('get_inventory_fast', limit=None)
-    item_sel = DropDown(items=[(r['Item'], r) for r in all_items])
+    item_sel = DropDown(items=[(f"{r['Item']} · {r['Category']}", r) for r in all_items])
     oh_box, ma_box = TextBox(type="number"), TextBox(type="number")
     cat_dd = DropDown(items=["Office", "Center"])
     subcat_box = TextBox(placeholder="Optional subcategory")
@@ -81,10 +81,11 @@ class InventoryForm(InventoryFormTemplate):
     if alert(content=layout, title="Update Stock", buttons=[("Save", True), ("Cancel", False)], large=True):
       row = item_sel.selected_value
       if row:
-        oh, ma = int(oh_box.text or 0), int(ma_box.text or 0)
+        oh, ma = oh_box.text, ma_box.text
         try:
           anvil.server.call('save_inventory_item', row['id'], None, cat_dd.selected_value,
-                            subcat_box.text or None, oh, ma)
+                            subcat_box.text or None, oh, ma,
+                            [row[key] for key in ('On_Hand', 'Minimum_Amt', 'Category', 'Subcategory')])
         except Exception as error:
           Notification(str(error), style="danger").show()
           return

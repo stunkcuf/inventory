@@ -1,5 +1,6 @@
 from ._anvil_designer import SummaryFormTemplate
 from anvil import *
+import anvil.media
 import anvil.server
 
 class SummaryForm(SummaryFormTemplate):
@@ -34,6 +35,8 @@ class SummaryForm(SummaryFormTemplate):
         sel = self.dd_summary_selector.selected_value
         selected_table = sel[1] if isinstance(sel, tuple) else sel
 
+      self.btn_repeat_review.visible = selected_table == 'inventory_summary_total'
+
       # Get the ready-to-render Plotly figure dict from the server
       fig_dict = anvil.server.call('get_spending_chart_figure', selected_table)
 
@@ -48,6 +51,12 @@ class SummaryForm(SummaryFormTemplate):
     except Exception as e:
       print(f"Error in refresh_summary: {repr(e)}")
       self._show_error(f"Failed to load chart: {str(e)}")
+
+  def btn_repeat_review_click(self, **event_args):
+    try:
+      anvil.media.download(anvil.server.call('export_2025_repeat_review'))
+    except Exception as error:
+      Notification(f"Could not export repeated rows: {error}", style="danger").show()
 
   def _show_no_data(self):
     """Show message when no data is available"""
